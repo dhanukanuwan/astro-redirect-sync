@@ -27,6 +27,10 @@ const PLAIN_SOURCES = [
 	['/enc?q=a%20b', '/encoded/'],
 	['/old-page', '/new-page?lang=en'],
 	['/deep/path/to/page/', '/flat/'],
+	['/blank', ''],
+	['/deep?a[1][2][3][4][5][6][7][8][9][10][11][12]=x', '/deep-target/'],
+	['/list?a[x]=1&a[]=2', '/list/'],
+	['/bad?[a]=1&b=2', '/bad/'],
 ];
 
 const REGEX_SOURCES = [
@@ -40,8 +44,11 @@ const REGEX_SOURCES = [
 	['^/café/(.*)', '/cafe/$1'],
 	['/x(?<!', '/never'],
 	['^/swap/(\\w+)/(\\w+)$', '/swap/$2/$1?from=rule'],
+	['^/x(.*)$', '$1'],
 ];
 
+// Each line groups the URLs that test one behaviour, so Prettier leaves this list as written.
+// prettier-ignore
 export const URLS = [
 	'/', '/a', '/a/', '/A', '/a?x=1', '/a/?x=1',
 	'/About-Us', '/about-us', '/ABOUT-US/',
@@ -71,6 +78,13 @@ export const URLS = [
 	'/café/x', '/caf%C3%A9/y',
 	'/x', '/swap/one/two', '/swap/one/two?keep=1',
 	'/old-page?utm_source=a%26b', '/old-page?q=%E2%9C%93',
+	'/blank', '/blank?x=1',
+	'/deep?a[1][2][3][4][5][6][7][8][9][10][11][12]=x', '/deep?a[1][2][3][4][5][6][7][8][9][10][11][12]=y',
+	'/deep?a[1][2][3][4][5][6][7][8][9][10][11]=x', '/deep',
+	'/list?a[x]=1&a[]=2', '/list?a[]=2&a[x]=1', '/list?a[x]=1&a[0]=2',
+	'/bad?[a]=1&b=2', '/bad?b=2', '/bad?[a]=1',
+	'/x?keep=1', '/xy?keep=1', '/xa b?c d',
+	'/raw%FF%41', '/caf%C3',
 ];
 
 /** Every rule on its own, plus a few sets that test order. */

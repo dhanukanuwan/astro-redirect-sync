@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { compileRules, hasRule, matchRule, sanitizeLocation, type RedirectRule } from '../src/index.js';
 import { lookupKey } from '../src/matcher/path.js';
+import { buildQueryString, parseQueryString, rawUrlDecode, rawUrlEncode, type QueryTree } from '../src/matcher/php.js';
+import { missingParams } from '../src/matcher/query.js';
 
 let nextId = 1;
 
@@ -63,6 +65,18 @@ describe('paths', () => {
 		const old = rule({ source: '/promo?id=7', target: '/offers/' });
 		old.key = '/promo?id=7';
 		expect(locationFor([old], '/promo?id=7')).toBe('/offers/');
+	});
+
+	test('an escaped "\\?" in a source still starts its query', () => {
+		const rules = [rule({ source: '/esc\\?x=1', target: '/escaped/' })];
+		expect(locationFor(rules, '/esc?x=1')).toBe('/escaped/');
+		expect(locationFor(rules, '/esc')).toBeNull();
+	});
+
+	test('the root, and a URL with no path, have the key "/"', () => {
+		expect(lookupKey('/')).toBe('/');
+		expect(lookupKey('?x=1')).toBe('/');
+		expect(lookupKey('https://example.com')).toBe('/');
 	});
 });
 
@@ -133,7 +147,9 @@ describe('query strings', () => {
 		// Redirection's quirk: get_query_same() compares names without case,
 		// get_query_diff() with case. Only "ignore" and "pass" rules skip the second.
 		expect(locationFor([rule({ source: '/p?Color=Red', target: '/red' })], '/p?color=Red')).toBeNull();
-		expect(locationFor([rule({ source: '/p?Color=Red', target: '/red', query: 'ignore' })], '/p?color=Red')).toBe('/red');
+		expect(locationFor([rule({ source: '/p?Color=Red', target: '/red', query: 'ignore' })], '/p?color=Red')).toBe(
+			'/red',
+		);
 	});
 
 	test('values compare with case unless the rule ignores it', () => {
@@ -159,6 +175,32 @@ describe('query strings', () => {
 		const rules = [rule({ source: '/odd?=x', target: '/even' })];
 		expect(locationFor(rules, '/odd?=x')).toBe('/even');
 		expect(locationFor(rules, '/odd?=y')).toBeNull();
+	});
+
+	test('a parameter parse_str renames is matched by its name as written', () => {
+		const rules = [rule({ source: '/dot?a.b=1', target: '/dotted/' })];
+		expect(locationFor(rules, '/dot?a.b=1')).toBe('/dotted/');
+		expect(locationFor(rules, '/dot?a_b=1')).toBeNull();
+		expect(locationFor([rule({ source: '/p', target: '/t', query: 'pass' })], '/p?a.b')).toBe('/t?a.b');
+	});
+
+	test('list entries count on from the largest number key, wherever the named ones are', () => {
+		const rules = [rule({ source: '/list?a[x]=1&a[]=2', target: '/list/' })];
+		expect(locationFor(rules, '/list?a[]=2&a[x]=1')).toBe('/list/');
+		expect(locationFor(rules, '/list?a[x]=1&a[0]=2')).toBe('/list/');
+	});
+
+	test('a parameter with nothing before its brackets is dropped', () => {
+		const rules = [rule({ source: '/bad?[a]=1&b=2', target: '/bad/' })];
+		expect(locationFor(rules, '/bad?b=2')).toBe('/bad/');
+		expect(locationFor(rules, '/bad?[a]=1')).toBeNull();
+	});
+
+	test('a query nested more than ten levels deep never matches, as in Redirection', () => {
+		const deep = '/deep?a[1][2][3][4][5][6][7][8][9][10][11][12]=x';
+		const rules = [rule({ source: deep, target: '/deep-target/' })];
+		expect(locationFor(rules, deep)).toBeNull();
+		expect(locationFor(rules, '/deep')).toBeNull();
 	});
 });
 
@@ -202,6 +244,16 @@ describe('forwardQueryOnMiss', () => {
 	test('the path still has to match', () => {
 		const rules = [rule({ source: '/old-page', target: '/new-page' })];
 		expect(locationFor(rules, '/other-page?a=1', true)).toBeNull();
+	});
+
+	test('a regex rule that can’t compile still never matches', () => {
+		const rules = [rule({ source: '/x(?<!', target: '/never', regex: true })];
+		expect(locationFor(rules, '/x?keep=1', true)).toBeNull();
+	});
+
+	test('a target that is empty after replacement still gives no redirect', () => {
+		const rules = [rule({ source: '^/x$', target: '$1', regex: true })];
+		expect(locationFor(rules, '/x?keep=1', true)).toBeNull();
 	});
 });
 
@@ -251,6 +303,16 @@ describe('regex rules', () => {
 		const rules = [rule({ source: '^/ext/(.*)$', target: 'https://example.org/$1', regex: true })];
 		expect(locationFor(rules, '/ext/page')).toBe('https://example.org/page');
 	});
+
+	test('spaces in the result are escaped, as %20 in the path and + in the query', () => {
+		const rules = [rule({ source: '^/x(.*)$', target: '$1', regex: true })];
+		expect(locationFor(rules, '/xa b?c d')).toBe('a%20b?c+d');
+	});
+
+	test('a target that is empty after replacement gives no redirect', () => {
+		const rules = [rule({ source: '^/x(.*)$', target: '$1', regex: true })];
+		expect(locationFor(rules, '/x')).toBeNull();
+	});
 });
 
 describe('the location', () => {
@@ -265,6 +327,12 @@ describe('the location', () => {
 	test('a target that cleans to nothing gives no redirect', () => {
 		expect(locationFor([rule({ source: '/a', target: '"<>"' })], '/a')).toBeNull();
 	});
+
+	test('an empty target gives no redirect', () => {
+		const rules = [rule({ source: '/blank', target: '' })];
+		expect(locationFor(rules, '/blank')).toBeNull();
+		expect(locationFor(rules, '/blank?x=1', true)).toBeNull();
+	});
 });
 
 describe('hasRule', () => {
@@ -272,5 +340,82 @@ describe('hasRule', () => {
 		const index = compileRules([rule({ source: '/fr/ancienne-page', target: '/fr/nouvelle-page' })]);
 		expect(hasRule(index, '/fr/ancienne-page')).toBe(true);
 		expect(hasRule(index, '/fr/nouvelle-page')).toBe(false);
+	});
+});
+
+// Expected values from PHP 8.3's own parse_str() and http_build_query().
+describe('PHP functions', () => {
+	test('parse_str() numbers list entries after the named ones, in order', () => {
+		const tree = parseQueryString('a[x]=1&a[]=2&a[]=3');
+		expect(tree.get('a')).toEqual(
+			new Map([
+				['x', '1'],
+				['0', '2'],
+				['1', '3'],
+			]),
+		);
+	});
+
+	test('parse_str() drops a name that is only brackets', () => {
+		expect(parseQueryString('[a]=1&b=2')).toEqual(new Map([['b', '2']]));
+	});
+
+	test('http_build_query() leaves out an empty nested value', () => {
+		const tree: QueryTree = new Map<string, QueryTree | string>([
+			['a', new Map()],
+			['b', '1'],
+		]);
+		expect(buildQueryString(tree)).toBe('b=1');
+	});
+
+	test('rawurldecode() of escapes that aren’t UTF-8 decodes only their ASCII bytes, unlike PHP', () => {
+		// PHP decodes %FF to the byte 0xFF, which a JavaScript string can't hold. A known
+		// difference: a rule or request with such escapes can match differently.
+		expect(rawUrlDecode('%FF%41')).toBe('%FFA');
+	});
+
+	test('rawurlencode() leaves a lone surrogate, which PHP never produces, as it is', () => {
+		expect(rawUrlEncode('\uD800')).toBe('\uD800');
+	});
+});
+
+// Expected values from Redirection 5.10.1's Red_Url_Query::get_query_diff(), called directly.
+describe('missingParams', () => {
+	/** `{ k1: { k2: … { kN: value } } }` */
+	function nested(levels: number, value: string): QueryTree {
+		let tree: QueryTree = new Map([[`k${String(levels)}`, value]]);
+		for (let level = levels - 1; level >= 1; level--) {
+			tree = new Map([[`k${String(level)}`, tree]]);
+		}
+		return tree;
+	}
+
+	test('reports a nested value down to the key that differs', () => {
+		const from: QueryTree = new Map([
+			[
+				'a',
+				new Map([
+					['b', '1'],
+					['c', '2'],
+				]),
+			],
+		]);
+		const to: QueryTree = new Map([
+			[
+				'a',
+				new Map([
+					['b', '1'],
+					['c', '3'],
+				]),
+			],
+		]);
+		expect(missingParams(from, to)).toEqual(new Map([['a', new Map([['c', '2']])]]));
+		expect(missingParams(from, from)).toEqual(new Map());
+	});
+
+	test('compares ten levels deep, and nothing deeper', () => {
+		const ten = new Map([['a', nested(10, 'x')]]);
+		expect(missingParams(ten, new Map([['a', nested(10, 'y')]]))).toEqual(ten);
+		expect(missingParams(new Map([['a', nested(12, 'x')]]), new Map([['a', nested(12, 'y')]]))).toEqual(new Map());
 	});
 });

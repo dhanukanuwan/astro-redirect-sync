@@ -2,7 +2,7 @@
  * The query side of matching, after Redirection's `Red_Url_Query`.
  */
 import { afterQuery } from './path.js';
-import { buildQueryString, isTree, parseQueryString, rawUrlEncode, toLower, type QueryTree } from './php.js';
+import { buildQueryString, explode, isTree, parseQueryString, rawUrlEncode, toLower, type QueryTree } from './php.js';
 import type { QueryMode } from './types.js';
 
 /** `Red_Url_Query::RECURSION_LIMIT`. */
@@ -30,7 +30,9 @@ export function readQuery(url: string): ParsedQuery {
 	// Where `parse_str` renamed a parameter (`a.b` to `a_b`), use the name as written.
 	if (query !== '') {
 		for (const part of query.split('&')) {
-			const written = (part.split('=')[0] ?? '').replaceAll('+', ' ').replace(/\[|\]|%5B|%5D/g, '');
+			const written = explode(part, '=')[0]
+				.replaceAll('+', ' ')
+				.replace(/\[|\]|%5B|%5D/g, '');
 			const renamed = [...parseQueryString(part).keys()].join('');
 
 			if (renamed !== written && params.has(renamed)) {

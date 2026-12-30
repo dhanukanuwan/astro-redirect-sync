@@ -3,5 +3,14 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
 	test: {
 		include: ['packages/*/test/**/*.test.ts'],
+		coverage: {
+			provider: 'v8',
+			include: ['packages/*/src/**/*.ts'],
+			reporter: ['text', 'json-summary'],
+			thresholds: {
+				lines: 90,
+				branches: 90,
+			},
+		},
 	},
 });

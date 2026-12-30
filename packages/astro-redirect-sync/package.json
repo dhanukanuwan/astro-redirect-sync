@@ -2,7 +2,15 @@
   "name": "@wpdoctor/astro-redirect-sync",
   "version": "0.0.0",
   "description": "Apply the WordPress Redirection plugin's rules in a headless Astro site, kept in sync within a minute of every change.",
-  "keywords": ["astro-integration", "withastro", "astro", "wordpress", "headless", "redirects", "redirection"],
+  "keywords": [
+    "astro-integration",
+    "withastro",
+    "astro",
+    "wordpress",
+    "headless",
+    "redirects",
+    "redirection"
+  ],
   "license": "GPL-3.0-or-later",
   "author": "Dhanuka Gunarathna (https://wpdoctor.se)",
   "homepage": "https://wpdoctor.se/",
@@ -25,7 +33,8 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p test/tsconfig.json",
+    "check:package": "publint --strict && attw --pack . --profile esm-only"
   },
   "dependencies": {
     "@wpdoctor/astro-wp-core": "workspace:^"

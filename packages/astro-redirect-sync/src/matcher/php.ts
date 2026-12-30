@@ -15,6 +15,14 @@ export const isTree = (value: QueryValue | undefined): value is QueryTree => val
 const PERCENT_RUN = /(?:%[0-9a-f]{2})+/gi;
 
 /**
+ * PHP's `explode()`. The result always has a first piece, which the type says,
+ * so callers don't need a fallback for an index that can't be missing.
+ */
+export function explode(text: string, separator: string): [string, ...string[]] {
+	return text.split(separator) as [string, ...string[]];
+}
+
+/**
  * `rawurldecode()`. A run of escapes that isn't valid UTF-8 has its ASCII
  * bytes decoded and the rest left as written, since JavaScript strings can't
  * hold the raw bytes.
@@ -75,8 +83,10 @@ export function parseQueryString(query: string): QueryTree {
 			continue;
 		}
 
-		const brackets = /^([^[]*)((?:\[[^\]]*\])+)/.exec(name);
-		const base = phpVariableName(brackets ? (brackets[1] ?? '') : name.replace('[', '_'));
+		// The name before the first `[`, then one or more `[...]` segments.
+		const brackets = /^[^[]*(?:\[[^\]]*\])+/.exec(name);
+		const head = name.slice(0, name.indexOf('['));
+		const base = phpVariableName(brackets ? head : name.replace('[', '_'));
 		if (base === '') {
 			continue;
 		}
@@ -86,7 +96,7 @@ export function parseQueryString(query: string): QueryTree {
 			continue;
 		}
 
-		const path = [...(brackets[2] ?? '').matchAll(/\[([^\]]*)\]/g)].map((match) => match[1] ?? '');
+		const path = [...brackets[0].slice(head.length).matchAll(/\[[^\]]*\]/g)].map((match) => match[0].slice(1, -1));
 		let parent = tree;
 		let key = base;
 

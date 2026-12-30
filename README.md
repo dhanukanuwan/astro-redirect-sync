@@ -5,11 +5,11 @@ Astro frontend. Published by [WPDoctor](https://wpdoctor.se/).
 
 **Status:** in development. Nothing is released yet.
 
-| Package | What it is | Where it's released |
-|---|---|---|
-| [`wordpress/wpdoctor-astro-headless-bridge`](wordpress/wpdoctor-astro-headless-bridge) | **WPDoctor Astro Headless Bridge**, the WordPress plugin | GitHub releases, with updates from the WordPress dashboard |
-| [`@wpdoctor/astro-redirect-sync`](packages/astro-redirect-sync) | Applies the Redirection plugin's rules in Astro middleware | npm |
-| [`@wpdoctor/astro-wp-core`](packages/astro-wp-core) | Shared core: request signing, WordPress client, storage adapters | npm |
+| Package                                                                                | What it is                                                       | Where it's released                                        |
+| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------- |
+| [`wordpress/wpdoctor-astro-headless-bridge`](wordpress/wpdoctor-astro-headless-bridge) | **WPDoctor Astro Headless Bridge**, the WordPress plugin         | GitHub releases, with updates from the WordPress dashboard |
+| [`@wpdoctor/astro-redirect-sync`](packages/astro-redirect-sync)                        | Applies the Redirection plugin's rules in Astro middleware       | npm                                                        |
+| [`@wpdoctor/astro-wp-core`](packages/astro-wp-core)                                    | Shared core: request signing, WordPress client, storage adapters | npm                                                        |
 
 The first feature is **redirect sync**: editors keep managing redirects in the Redirection plugin,
 and the Astro frontend applies them within about a minute of every change.
@@ -22,12 +22,18 @@ You need Node 24 (`nvm use`), pnpm (`corepack enable`, or `npx pnpm@12`), PHP 8.
 Docker for the local WordPress.
 
 ```sh
-pnpm install      # also points git at the hooks in .githooks
-pnpm typecheck
+pnpm install        # also points git at the hooks in .githooks
+pnpm typecheck      # TypeScript, sources and tests
+pnpm lint           # ESLint and Prettier; `pnpm format` fixes formatting
 pnpm build
-pnpm test
-pnpm wp-env start # WordPress on http://localhost:8888 (admin / password), with Redirection
+pnpm test           # Vitest, failing under 90% line or branch coverage
+pnpm check:packages # publint and Are the Types Wrong on the packed packages
+pnpm wp-env start   # WordPress on http://localhost:8888 (admin / password), with Redirection
 ```
+
+The packages are built with TypeScript 7 (`tsc`, from `@typescript/native`). ESLint's typed rules
+need TypeScript 6's API, so TypeScript 6 is installed as `typescript`, as
+[typescript-eslint recommends](https://typescript-eslint.io/users/dependency-versions/).
 
 ### Leak check
 

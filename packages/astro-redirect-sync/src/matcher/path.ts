@@ -2,7 +2,7 @@
  * The path side of matching, after Redirection's `Red_Url_Path`,
  * `Red_Url_Match` and `Red_Url_Request`.
  */
-import { rawUrlDecode, rawUrlEncode, toLower, urlDecode } from './php.js';
+import { explode, rawUrlDecode, rawUrlEncode, toLower, urlDecode } from './php.js';
 import type { RedirectRule } from './types.js';
 
 /** A request URL in the two forms Redirection compares. */
@@ -16,11 +16,13 @@ export interface RequestUrl {
 /** `Red_Url_Request`: the decoded URL, and the original with only its path decoded. */
 export function readRequest(url: string): RequestUrl {
 	const decoded = rawUrlDecode(url);
-	const decodedParts = decoded.split('?');
-	const sentParts = url.split('?');
+	// Like PHP's explode('?'): the decoded part before the first mark, and the sent part
+	// between the first and second marks.
+	const decodedMark = decoded.indexOf('?');
+	const sentQuery = url.split('?')[1];
 
-	if (decodedParts.length > 1 && sentParts.length > 1) {
-		return { decoded, original: `${decodedParts[0]}?${sentParts[1]}` };
+	if (decodedMark !== -1 && sentQuery !== undefined) {
+		return { decoded, original: `${decoded.slice(0, decodedMark)}?${sentQuery}` };
 	}
 	return { decoded, original: decoded };
 }
@@ -51,8 +53,9 @@ export function afterQuery(url: string): string {
 export function pathOf(url: string): string {
 	let path = url;
 
-	if (/^https?:\/\//.test(url)) {
-		const afterScheme = url.split('://')[1] ?? '';
+	// As PHP's explode('://'): the host and path come from the second piece.
+	const [scheme, afterScheme] = explode(url, '://');
+	if (afterScheme !== undefined && /^https?$/.test(scheme)) {
 		path = `/${afterScheme.split('/').slice(1).join('/')}`;
 	}
 
