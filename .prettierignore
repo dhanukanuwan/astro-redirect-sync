@@ -4,8 +4,9 @@ coverage/
 vendor/
 node_modules/
 pnpm-lock.yaml
+composer.lock
 **/CHANGELOG.md
 parity/out/
 
-# PHP lives under wordpress/ and is checked by phpcs, not Prettier.
-wordpress/**/*.php
+# PHP is checked by phpcs, not Prettier.
+**/*.php
