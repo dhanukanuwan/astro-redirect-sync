@@ -8,16 +8,22 @@
 // with Redirection active, for example wp-env's local PHP runtime:
 //   PARITY_WP="php wp-cli.phar --path=$HOME/.wp-env/<site>/php" pnpm parity
 //
+// Exit codes: 0 no differences, 1 differences, 2 the PHP side's output is
+// missing or doesn't answer the whole corpus.
+//
 // Build the package first (pnpm build): this imports its dist.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { buildCorpus } from './corpus.mjs';
+import { compare, completenessProblems, parsePhpOutput } from './lib/compare.mjs';
 
 const root = new URL('../', import.meta.url);
 const outDir = new URL('parity/out/', root);
 mkdirSync(outDir, { recursive: true });
+// A list left from an earlier failing run would be uploaded as this run's.
+rmSync(new URL('differences.json', outDir), { force: true });
 
-const { compileRules, matchRule } = await import(new URL('packages/astro-redirect-sync/dist/index.js', root).href);
+const matcher = await import(new URL('packages/astro-redirect-sync/dist/index.js', root).href);
 
 const corpus = buildCorpus();
 writeFileSync(new URL('corpus.json', outDir), JSON.stringify(corpus));
@@ -55,28 +61,22 @@ if (savedIndex !== -1) {
 	writeFileSync(new URL('php-results.txt', outDir), raw);
 }
 
-const json = raw.split('---WPDOCTOR-PARITY-BEGIN---')[1]?.split('---WPDOCTOR-PARITY-END---')[0];
-if (!json) {
+const php = parsePhpOutput(raw);
+if (php === null) {
 	console.error('parity: no results from the PHP side.');
 	process.exit(2);
 }
-const php = JSON.parse(json);
 
-let compared = 0;
-const differences = [];
+const problems = completenessProblems(corpus, php);
+if (problems.length > 0) {
+	for (const problem of problems.slice(0, 25)) {
+		console.error(`parity: ${problem}`);
+	}
+	console.error(`parity: the PHP side did not answer the whole corpus (${problems.length} problems).`);
+	process.exit(2);
+}
 
-php.sets.forEach((set, s) => {
-	const index = compileRules(set.rules);
-	corpus.urls.forEach((url, u) => {
-		const match = matchRule(index, url);
-		const ours = match ? [match.ruleId, match.status, match.location] : null;
-		const theirs = set.answers[u];
-		compared++;
-		if (JSON.stringify(ours) !== JSON.stringify(theirs)) {
-			differences.push({ set: s, url, rules: set.rules, php: theirs, ts: ours });
-		}
-	});
-});
+const { compared, differences } = compare(corpus, php, matcher);
 
 console.log(`parity: Redirection ${php.redirection} on PHP ${php.php}`);
 console.log(`parity: ${php.sets.length} rule sets × ${corpus.urls.length} URLs = ${compared} answers compared`);

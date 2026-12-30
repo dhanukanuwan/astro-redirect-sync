@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Run by hand on any branch, for example to check that a deliberately broken change fails.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,7 +17,7 @@ concurrency:
 jobs:
   leak-check:
     # Secrets are not available to pull requests from forks; those are checked after merge.
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -133,3 +135,30 @@ jobs:
         run: pnpm test:php:integration
       - name: Plugin smoke test
         run: pnpm smoke:plugin
+
+  parity:
+    # Redirection's PHP and our matcher answer every rule set and URL in the corpus; any
+    # difference fails. Runs on every pull request: a change in the plugin's rule output can
+    # break parity as well as a change in the matcher.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Start wp-env
+        run: pnpm wp-env start
+      - name: Parity harness
+        run: pnpm parity
+      - name: Upload the differences
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: parity-differences
+          path: |
+            parity/out/differences.json
+            parity/out/php-results.txt
+          if-no-files-found: ignore
