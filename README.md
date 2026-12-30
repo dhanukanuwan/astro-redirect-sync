@@ -84,6 +84,12 @@ pnpm wp-env start && pnpm parity
 pnpm parity:redirection --reset && pnpm wp-env start
 ```
 
+A weekly workflow (`.github/workflows/parity-weekly.yml`, also run by hand from the Actions tab)
+runs parity against Redirection's newest release on wordpress.org, on both code trees. When it
+fails, it opens an issue, or comments on the one already open. When the newest release is newer than
+the one `.wp-env.json` pins, the run carries a warning: move the pins in `.wp-env.json` and the CI
+matrix once parity passes on it. `node parity/latest-redirection.mjs` prints the newest release.
+
 `pnpm parity:redirection` writes `.wp-env.override.json`. It won't replace one you wrote yourself
 unless you add `--force`, but `--reset` removes the file whoever wrote it.
 

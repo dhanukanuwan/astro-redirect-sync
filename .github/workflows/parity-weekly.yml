@@ -1,0 +1,99 @@
+name: Weekly parity
+
+# Runs the parity harness against Redirection's newest release on wordpress.org, on both code
+# trees, so a new release that changes matching shows up without waiting for a pull request.
+# Pull requests run parity against the pinned releases only (ci.yml). A failure opens an issue,
+# or adds a comment to the one already open.
+
+on:
+  schedule:
+    # Mondays, 04:17 UTC.
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: parity-weekly
+  cancel-in-progress: false
+
+jobs:
+  latest:
+    # Resolved once, so every cell installs and expects the same release even if a new one
+    # is published while the run is going.
+    name: newest Redirection release
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - id: release
+        run: node parity/latest-redirection.mjs
+
+  parity:
+    name: parity (Redirection ${{ needs.latest.outputs.version }}${{ matrix.refactor && ', refactored tree' || '' }})
+    needs: latest
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        refactor: [false, true]
+    env:
+      PARITY_EXPECT_REDIRECTION: ${{ needs.latest.outputs.version }}
+      PARITY_EXPECT_REFACTOR: ${{ matrix.refactor }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Pick the Redirection release
+        run: node parity/use-redirection.mjs "$PARITY_EXPECT_REDIRECTION" ${{ matrix.refactor && '--refactor' || '' }}
+      - name: Start wp-env
+        run: pnpm wp-env start
+      - name: Parity harness
+        run: pnpm parity
+      - name: Upload the differences
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: parity-differences-${{ needs.latest.outputs.version }}${{ matrix.refactor && '-refactor' || '' }}
+          path: |
+            parity/out/differences.json
+            parity/out/php-results.txt
+          if-no-files-found: ignore
+
+  report:
+    name: open an issue
+    needs: [latest, parity]
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.latest.outputs.version }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open or update the issue
+        run: |
+          title='Weekly parity run fails against the newest Redirection release'
+          body="The weekly parity run failed against Redirection ${VERSION:-(release not found)}: $RUN_URL
+
+          The run's artifacts hold the differences and Redirection's answers. If the release changed
+          matching on purpose, follow it in the matcher; if an older release keeps the old behaviour,
+          list it in parity/lib/known-differences.mjs."
+          number=$(gh issue list --state open --search "in:title \"$title\"" --json number,title \
+            --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
