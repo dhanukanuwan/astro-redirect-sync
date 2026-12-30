@@ -6,6 +6,7 @@
 //   pnpm parity --corpus FILE        uses the corpus in FILE instead of parity/corpus.mjs
 //   pnpm parity --out DIR            writes corpus.json, php-results.txt and
 //                                    differences.json to DIR instead of parity/out
+//   pnpm parity --update-contract    writes contract/ from this run (see below)
 //
 // A corpus file has the shape parity/corpus.mjs builds: { sets: [{ rules }], urls }.
 // wp-env only sees the repository's parity folder, so when DIR is elsewhere the PHP
@@ -22,6 +23,10 @@
 // PARITY_EXPECT_REDIRECTION (a release such as 5.10.1) and PARITY_EXPECT_REFACTOR
 // (true or false) make the run fail unless the PHP side ran that release and
 // code tree. The CI matrix sets both.
+//
+// contract/ holds the test data the WordPress plugin is held to (parity/lib/contract.mjs). On the
+// built-in corpus and the Redirection release .wp-env.json pins, the run also fails unless
+// contract/ matches what this run built and Redirection resolved; --update-contract rewrites it.
 //
 // Exit codes: 0 no differences (or only known ones), 1 differences, 2 bad options
 // or corpus, or the PHP side's output is missing, doesn't answer the whole
@@ -41,7 +46,9 @@ import {
 	involvedRules,
 	parsePhpOutput,
 } from './lib/compare.mjs';
+import { corpusContract, rulesContract, staleFiles, writeContract } from './lib/contract.mjs';
 import { classifyDifferences, KNOWN_DIFFERENCES } from './lib/known-differences.mjs';
+import { pinnedRelease } from './lib/redirection-releases.mjs';
 import { parityOptions, readCorpus, wpEnvPath } from './lib/run-options.mjs';
 
 const root = new URL('../', import.meta.url);
@@ -157,6 +164,33 @@ for (const id of options.corpus ? [] : missing) {
 	);
 	failed = true;
 }
+
+// The contract is defined by the built-in corpus on the pinned release, whichever code tree.
+const contractDir = fileURLToPath(new URL('contract/', root));
+const pinned = pinnedRelease(JSON.parse(readFileSync(new URL('.wp-env.json', root), 'utf8')));
+if (options.corpus === null && php.redirection === pinned) {
+	const wanted = { 'corpus.json': corpusContract(corpus), 'rules.json': rulesContract(php) };
+	if (options.updateContract && !failed) {
+		const changed = writeContract(contractDir, wanted);
+		console.log(`parity: contract/ ${changed.length > 0 ? `updated: ${changed.join(', ')}` : 'already up to date'}`);
+	} else if (!options.updateContract) {
+		const stale = staleFiles(contractDir, wanted);
+		if (stale.length > 0) {
+			console.error(
+				`parity: contract/${stale.join(', contract/')} differs from this run. If the change is intended, run pnpm parity --update-contract, then refresh the plugin repository's copy.`,
+			);
+			failed = true;
+		} else {
+			console.log('parity: contract/ matches this run');
+		}
+	}
+} else if (options.updateContract) {
+	console.error(
+		`parity: contract/ is written only from the built-in corpus on Redirection ${pinned}, the release .wp-env.json pins.`,
+	);
+	process.exit(2);
+}
+
 if (failed) {
 	process.exit(1);
 }

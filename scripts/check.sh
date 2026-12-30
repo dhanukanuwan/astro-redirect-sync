@@ -39,6 +39,7 @@ run 'TypeScript' $PNPM typecheck
 run 'PHP_CodeSniffer on the parity harness (WPCS, PHPCompatibilityWP)' $PNPM lint:php
 run 'PHPStan on the parity harness' $PNPM stan
 run 'Vitest with coverage' $PNPM test
+run 'Contract files' $PNPM contract:check
 run 'Package build, publint and Are the Types Wrong' $PNPM check:packages
 run 'Package smoke test' sh scripts/smoke-packages.sh
 

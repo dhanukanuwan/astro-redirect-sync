@@ -38,11 +38,13 @@ own feature works.
    - ESLint and Prettier, then TypeScript
    - PHP_CodeSniffer with WPCS and PHPCompatibilityWP, then PHPStan, on the parity harness's PHP
    - Vitest with its coverage thresholds
+   - the contract check: `contract/` is up to date with the parity corpus
    - the package build, `publint`, and Are the Types Wrong
    - the package smoke test: the packed packages install into a minimal Astro 7 site, which builds
      and answers a request
 2. **`pnpm check:full` passes.** It runs `pnpm check`, then the parity harness in wp-env with
-   Docker: **0 differences** between Redirection and the TypeScript matcher.
+   Docker: **0 differences** between Redirection and the TypeScript matcher, and `contract/rules.json`
+   equal to what Redirection resolved.
 3. **CI is green** on the pull request. CI runs the tests on Node 22, 24 and 26.
 4. **Tests cover the change.** Every new behavior has a test. No skipped or focused tests, and no
    PHPStan baseline. A `phpcs:ignore`, `@ts-expect-error` or `eslint-disable` carries a comment

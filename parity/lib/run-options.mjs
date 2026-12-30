@@ -12,10 +12,11 @@ const QUERY_MODES = ['exact', 'exactorder', 'ignore', 'pass'];
  * - `--out DIR`: write the corpus copy, the PHP output and the differences to DIR instead of
  *   parity/out.
  * - `--php-results FILE`: compare against saved PHP output instead of running the PHP side.
+ * - `--update-contract`: write contract/ from this run instead of checking it.
  *
  * @param {string[]} argv Arguments after the script name.
  * @param {string} cwd
- * @returns {{ corpus: string | null, out: string | null, phpResults: string | null }}
+ * @returns {{ corpus: string | null, out: string | null, phpResults: string | null, updateContract: boolean }}
  */
 export function parityOptions(argv, cwd) {
 	const { values } = parseArgs({
@@ -24,12 +25,18 @@ export function parityOptions(argv, cwd) {
 			corpus: { type: 'string' },
 			out: { type: 'string' },
 			'php-results': { type: 'string' },
+			'update-contract': { type: 'boolean' },
 		},
 		strict: true,
 		allowPositionals: false,
 	});
 	const path = (value) => (value === undefined ? null : resolve(cwd, value));
-	return { corpus: path(values.corpus), out: path(values.out), phpResults: path(values['php-results']) };
+	return {
+		corpus: path(values.corpus),
+		out: path(values.out),
+		phpResults: path(values['php-results']),
+		updateContract: values['update-contract'] === true,
+	};
 }
 
 /**
