@@ -1,0 +1,5 @@
+packages:
+  - packages/*
+  - wordpress/*
+allowBuilds:
+  fs-ext-extra-prebuilt: true

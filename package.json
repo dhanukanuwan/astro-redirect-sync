@@ -1,0 +1,31 @@
+{
+  "name": "headless-bridge",
+  "private": true,
+  "description": "WordPress plugin and Astro integrations for headless WordPress sites, by WPDoctor.",
+  "license": "GPL-3.0-or-later",
+  "author": "Dhanuka Gunarathna (https://wpdoctor.se)",
+  "type": "module",
+  "packageManager": "pnpm@12.31.0",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "prepare": "git config core.hooksPath .githooks || true",
+    "build": "pnpm --filter \"./packages/*\" run build",
+    "typecheck": "pnpm --filter \"./packages/*\" run typecheck",
+    "test": "vitest run --passWithNoTests",
+    "lint:php": "find wordpress -name '*.php' -not -path '*/vendor/*' -print0 | xargs -0 -n1 php -l",
+    "leak-check": "sh scripts/leak-check.sh --tree",
+    "changeset": "changeset",
+    "version-packages": "changeset version && node scripts/sync-plugin-version.mjs",
+    "wp-env": "wp-env"
+  },
+  "devDependencies": {
+    "@changesets/changelog-github": "^2.0.1",
+    "@changesets/cli": "^3.2.0",
+    "@types/node": "^24.0.0",
+    "@wordpress/env": "^12.4.1",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

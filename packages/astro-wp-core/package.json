@@ -1,0 +1,34 @@
+{
+  "name": "@wpdoctor/astro-wp-core",
+  "version": "0.0.0",
+  "description": "Shared core for WPDoctor's Astro integrations for headless WordPress: request signing, a WordPress client and storage adapters.",
+  "keywords": ["astro", "wordpress", "headless", "headless-wordpress"],
+  "license": "GPL-3.0-or-later",
+  "author": "Dhanuka Gunarathna (https://wpdoctor.se)",
+  "homepage": "https://wpdoctor.se/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dhanukanuwan/headless-bridge.git",
+    "directory": "packages/astro-wp-core"
+  },
+  "bugs": "https://github.com/dhanukanuwan/headless-bridge/issues",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}
