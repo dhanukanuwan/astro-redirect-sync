@@ -23,17 +23,24 @@ Docker for the local WordPress.
 
 ```sh
 pnpm install        # also points git at the hooks in .githooks
+composer install -d wordpress/wpdoctor-astro-headless-bridge  # PHP tools
 pnpm typecheck      # TypeScript, sources and tests
 pnpm lint           # ESLint and Prettier; `pnpm format` fixes formatting
 pnpm build
 pnpm test           # Vitest, failing under 90% line or branch coverage
 pnpm check:packages # publint and Are the Types Wrong on the packed packages
+pnpm lint:php       # WordPress Coding Standards and PHPCompatibilityWP (phpcs)
+pnpm stan           # PHPStan, level 8
 pnpm wp-env start   # WordPress on http://localhost:8888 (admin / password), with Redirection
 ```
 
 The packages are built with TypeScript 7 (`tsc`, from `@typescript/native`). ESLint's typed rules
 need TypeScript 6's API, so TypeScript 6 is installed as `typescript`, as
 [typescript-eslint recommends](https://typescript-eslint.io/users/dependency-versions/).
+
+The PHP tools are Composer dev dependencies of the plugin; their settings are in its
+`phpcs.xml.dist` and `phpstan.neon.dist`. Both also check the PHP side of the parity harness in
+`parity/php`. PHPStan has no baseline: fix what it finds rather than recording it.
 
 ### Leak check
 

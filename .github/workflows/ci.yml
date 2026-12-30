@@ -83,5 +83,15 @@ jobs:
         with:
           php-version: ${{ matrix.php }}
           coverage: none
-      - name: Syntax check
-        run: find wordpress -name '*.php' -not -path '*/vendor/*' -print0 | xargs -0 -n1 php -l
+          tools: composer:v2
+      - name: Syntax check on this PHP version
+        run: find wordpress parity/php -name '*.php' -not -path '*/vendor/*' -print0 | xargs -0 -n1 php -l
+      - name: Composer install
+        run: composer install --no-interaction --no-progress
+        working-directory: wordpress/wpdoctor-astro-headless-bridge
+      - name: WordPress Coding Standards
+        run: composer lint
+        working-directory: wordpress/wpdoctor-astro-headless-bridge
+      - name: PHPStan
+        run: composer stan
+        working-directory: wordpress/wpdoctor-astro-headless-bridge
