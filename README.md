@@ -36,6 +36,7 @@ pnpm wp-env start   # WordPress on http://localhost:8888 (admin / password), wit
 pnpm test:php:integration  # PHPUnit, integration suite, in wp-env
 pnpm smoke:plugin   # the plugin smoke test, in wp-env
 pnpm smoke:packages # the packed packages in a minimal Astro 7 site (fixtures/astro-smoke)
+pnpm parity         # Redirection's answers against the matcher's, in wp-env (parity/)
 pnpm check          # everything above that needs no Docker, in order
 pnpm check:full     # pnpm check, then wp-env: integration suite, plugin smoke test, parity
 ```
@@ -63,6 +64,28 @@ runs on the files that ship: it skips the paths in the plugin's `.distignore`, a
 that applies only to plugins hosted on wordpress.org. The script lists the admin screens and REST
 routes to load; add each new one there. To run it on another PHP version, start wp-env with
 `WP_ENV_PHP_VERSION`, for example `WP_ENV_PHP_VERSION=8.6 pnpm wp-env start`.
+
+`pnpm parity` builds the matcher, then runs Redirection itself in wp-env on a synthetic corpus of
+rule sets and request URLs (`parity/corpus.mjs`), and compares its answer for each URL with the
+matcher's. Any difference fails it, and the list is written to `parity/out/differences.json`. It
+also fails if the PHP side answers fewer rule sets or URLs than the corpus holds, so a PHP run that
+stopped early can't pass. CI runs it on every pull request and uploads the list when it fails.
+
+CI runs parity against the current Redirection release and the newest release of the previous
+minor, and against the current release's refactored code tree (`REDIRECTION_REFACTOR`) as well.
+The matcher follows the current release. Where an older release answers differently on purpose,
+because Redirection has fixed something since, the difference is listed in
+`parity/lib/known-differences.mjs` with the releases it applies to, and only other differences
+fail. To run another release locally:
+
+```sh
+pnpm parity:redirection 5.9.0            # or `5.10.1 --refactor`, or `latest`
+pnpm wp-env start && pnpm parity
+pnpm parity:redirection --reset && pnpm wp-env start
+```
+
+`pnpm parity:redirection` writes `.wp-env.override.json`. It won't replace one you wrote yourself
+unless you add `--force`, but `--reset` removes the file whoever wrote it.
 
 ### Leak check
 

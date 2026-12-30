@@ -46,9 +46,15 @@ final class WPDoctor_Parity_Harness {
 			$sets[] = self::set( $rules, $corpus['urls'] );
 		}
 
+		// Redirection 5.10 can load a refactored code tree (REDIRECTION_REFACTOR), which serves the
+		// old class names as aliases of namespaced classes. Report the class that answered.
+		$item_class = ( new ReflectionClass( 'Red_Item' ) )->getName();
+
 		$results = array(
 			'redirection' => defined( 'REDIRECTION_VERSION' ) ? REDIRECTION_VERSION : 'unknown',
 			'php'         => PHP_VERSION,
+			'refactor'    => 'Red_Item' !== $item_class,
+			'item_class'  => $item_class,
 			'sets'        => $sets,
 		);
 
