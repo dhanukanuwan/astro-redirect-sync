@@ -3,6 +3,13 @@
 //
 //   pnpm parity                      runs the PHP side in wp-env, then compares
 //   pnpm parity --php-results FILE   compares against saved PHP output
+//   pnpm parity --corpus FILE        uses the corpus in FILE instead of parity/corpus.mjs
+//   pnpm parity --out DIR            writes corpus.json, php-results.txt and
+//                                    differences.json to DIR instead of parity/out
+//
+// A corpus file has the shape parity/corpus.mjs builds: { sets: [{ rules }], urls }.
+// wp-env only sees the repository's parity folder, so when DIR is elsewhere the PHP
+// side reads a temporary copy of the corpus in parity/out, removed after it ran.
 //
 // Without Docker, point PARITY_WP at any WP-CLI command for a WordPress site
 // with Redirection active, for example wp-env's local PHP runtime:
@@ -16,73 +23,91 @@
 // (true or false) make the run fail unless the PHP side ran that release and
 // code tree. The CI matrix sets both.
 //
-// Exit codes: 0 no differences (or only known ones), 1 differences, 2 the PHP
-// side's output is missing, doesn't answer the whole corpus, or came from
-// another release or code tree than expected.
+// Exit codes: 0 no differences (or only known ones), 1 differences, 2 bad options
+// or corpus, or the PHP side's output is missing, doesn't answer the whole
+// corpus, or came from another release or code tree than expected.
 //
 // Build the package first (pnpm build): this imports its dist.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { buildCorpus } from './corpus.mjs';
 import {
 	compare,
 	completenessProblems,
 	environmentProblems,
 	expectedEnvironment,
+	involvedRules,
 	parsePhpOutput,
 } from './lib/compare.mjs';
 import { classifyDifferences, KNOWN_DIFFERENCES } from './lib/known-differences.mjs';
+import { parityOptions, readCorpus, wpEnvPath } from './lib/run-options.mjs';
 
 const root = new URL('../', import.meta.url);
-const outDir = new URL('parity/out/', root);
-mkdirSync(outDir, { recursive: true });
-// A list left from an earlier failing run would be uploaded as this run's.
-rmSync(new URL('differences.json', outDir), { force: true });
+const parityDir = fileURLToPath(new URL('parity/', root));
 
-const matcher = await import(new URL('packages/astro-redirect-sync/dist/index.js', root).href);
-
-const corpus = buildCorpus();
-writeFileSync(new URL('corpus.json', outDir), JSON.stringify(corpus));
-
+let options;
 let expected;
+let corpus;
 try {
+	// pnpm runs scripts from the repository root; INIT_CWD is where it was called from.
+	options = parityOptions(process.argv.slice(2), process.env.INIT_CWD ?? process.cwd());
 	expected = expectedEnvironment(process.env);
+	corpus = options.corpus ? readCorpus(options.corpus) : buildCorpus();
 } catch (error) {
 	console.error(`parity: ${error.message}`);
 	process.exit(2);
 }
 
-const savedIndex = process.argv.indexOf('--php-results');
+const outDir = options.out ?? join(parityDir, 'out');
+mkdirSync(outDir, { recursive: true });
+// A list left from an earlier failing run would be uploaded as this run's.
+rmSync(join(outDir, 'differences.json'), { force: true });
+
+const matcher = await import(new URL('packages/astro-redirect-sync/dist/index.js', root).href);
+
+const corpusFile = join(outDir, 'corpus.json');
+writeFileSync(corpusFile, JSON.stringify(corpus));
+
 let raw;
-if (savedIndex !== -1) {
-	raw = readFileSync(process.argv[savedIndex + 1], 'utf8');
+if (options.phpResults) {
+	raw = readFileSync(options.phpResults, 'utf8');
 } else {
+	raw = runPhp();
+	writeFileSync(join(outDir, 'php-results.txt'), raw);
+}
+
+/** Runs the PHP side on the corpus and returns everything it printed. */
+function runPhp() {
+	const run = (command, args) =>
+		execFileSync(command, args, {
+			cwd: root,
+			encoding: 'utf8',
+			maxBuffer: 1024 * 1024 * 1024,
+			stdio: ['ignore', 'pipe', 'inherit'],
+		});
+
 	const custom = process.env.PARITY_WP?.trim();
-	const [command, ...args] = custom
-		? [
-				...custom.split(/\s+/),
-				'eval-file',
-				new URL('parity/php/run.php', root).pathname,
-				new URL('corpus.json', outDir).pathname,
-			]
-		: [
-				'pnpm',
-				'exec',
-				'wp-env',
-				'run',
-				'cli',
-				'wp',
-				'eval-file',
-				'wp-content/parity/php/run.php',
-				'wp-content/parity/out/corpus.json',
-			];
-	raw = execFileSync(command, args, {
-		cwd: root,
-		encoding: 'utf8',
-		maxBuffer: 256 * 1024 * 1024,
-		stdio: ['ignore', 'pipe', 'inherit'],
-	});
-	writeFileSync(new URL('php-results.txt', outDir), raw);
+	if (custom) {
+		const [command, ...args] = custom.split(/\s+/);
+		return run(command, [...args, 'eval-file', join(parityDir, 'php/run.php'), corpusFile]);
+	}
+
+	let seen = wpEnvPath(corpusFile, parityDir);
+	const copy = seen === null ? join(parityDir, 'out', `corpus-${process.pid}.json`) : null;
+	if (copy !== null) {
+		mkdirSync(join(parityDir, 'out'), { recursive: true });
+		writeFileSync(copy, JSON.stringify(corpus));
+		seen = wpEnvPath(copy, parityDir);
+	}
+	try {
+		return run('pnpm', ['exec', 'wp-env', 'run', 'cli', 'wp', 'eval-file', 'wp-content/parity/php/run.php', seen]);
+	} finally {
+		if (copy !== null) {
+			rmSync(copy, { force: true });
+		}
+	}
 }
 
 const php = parsePhpOutput(raw);
@@ -114,16 +139,19 @@ for (const [id, count] of Object.entries(known)) {
 
 let failed = false;
 if (unknown.length > 0) {
-	writeFileSync(new URL('differences.json', outDir), JSON.stringify(unknown, null, 2));
-	for (const d of unknown.slice(0, 25)) {
+	const listed = unknown.map((d) => ({ ...d, rules: involvedRules(d) }));
+	writeFileSync(join(outDir, 'differences.json'), JSON.stringify(listed, null, 2));
+	for (const d of listed.slice(0, 25)) {
 		console.log(
 			`\n${d.url}\n  rules: ${JSON.stringify(d.rules)}\n  php:   ${JSON.stringify(d.php)}\n  ts:    ${JSON.stringify(d.ts)}`,
 		);
 	}
-	console.error(`\nparity: ${unknown.length} differences (all in parity/out/differences.json)`);
+	console.error(`\nparity: ${unknown.length} differences (all in ${join(outDir, 'differences.json')})`);
 	failed = true;
 }
-for (const id of missing) {
+// A known difference must show up on the built-in corpus, which holds a case for each. Another
+// corpus may simply not have one.
+for (const id of options.corpus ? [] : missing) {
 	console.error(
 		`parity: the known difference "${id}" applies to Redirection ${php.redirection} but didn't show up: the corpus lost the case that shows it, or this release behaves differently than recorded.`,
 	);

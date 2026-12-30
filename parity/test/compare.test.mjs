@@ -5,6 +5,7 @@ import {
 	completenessProblems,
 	environmentProblems,
 	expectedEnvironment,
+	involvedRules,
 	parsePhpOutput,
 } from '../lib/compare.mjs';
 
@@ -162,5 +163,20 @@ describe('expected environment', () => {
 
 	test('output from before the code tree was reported does not pass as either tree', () => {
 		expect(environmentProblems({ redirection: '5.10.1' }, { refactor: false })).toHaveLength(1);
+	});
+});
+
+describe('rules shown for a difference', () => {
+	const many = [1, 2, 3, 4, 5, 6, 7].map((id) => rule(id, `/s${id}`, `/t${id}`));
+
+	test('a small set is shown whole', () => {
+		const rules = many.slice(0, 5);
+		expect(involvedRules({ rules, php: null, ts: [1, 301, '/t1'] })).toBe(rules);
+	});
+
+	test('a large set shows only the rules either side answered with', () => {
+		const shown = involvedRules({ rules: many, php: [6, 301, '/t6'], ts: [2, 301, '/t2'] });
+		expect(shown.map((r) => r.id)).toEqual([2, 6]);
+		expect(involvedRules({ rules: many, php: [3, 301, '/t3'], ts: null }).map((r) => r.id)).toEqual([3]);
 	});
 });

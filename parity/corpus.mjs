@@ -1,6 +1,7 @@
 // Parity corpus: synthetic rules and request URLs, covering every flag
 // combination, each query mode, regex groups, escaped and non-ASCII paths,
-// and nested query parameters. Invented paths only.
+// escapes that aren't UTF-8 (old Latin-1 links such as /caf%E9), and nested
+// query parameters. Invented paths only.
 
 const QUERY_MODES = ['exact', 'exactorder', 'ignore', 'pass'];
 
@@ -31,6 +32,12 @@ const PLAIN_SOURCES = [
 	['/deep?a[1][2][3][4][5][6][7][8][9][10][11][12]=x', '/deep-target/'],
 	['/list?a[x]=1&a[]=2', '/list/'],
 	['/bad?[a]=1&b=2', '/bad/'],
+	['/raw%FF%41', '/raw/'],
+	['/caf%E9', '/cafe-latin1/'],
+	['/CAF%C9/menu', '/menu-latin1/'],
+	['/q?name=caf%E9', '/q-latin1/'],
+	['/zero', '0'],
+	['/cleaned', '"<>"'],
 ];
 
 const REGEX_SOURCES = [
@@ -45,6 +52,8 @@ const REGEX_SOURCES = [
 	['/x(?<!', '/never'],
 	['^/swap/(\\w+)/(\\w+)$', '/swap/$2/$1?from=rule'],
 	['^/x(.*)$', '$1'],
+	['^/raw(.*)$', '/r$1'],
+	['^/caf%E9/(.*)', '/cafe/$1'],
 ];
 
 // Each line groups the URLs that test one behaviour, so Prettier leaves this list as written.
@@ -85,6 +94,12 @@ export const URLS = [
 	'/bad?[a]=1&b=2', '/bad?b=2', '/bad?[a]=1',
 	'/x?keep=1', '/xy?keep=1', '/xa b?c d',
 	'/raw%FF%41', '/caf%C3',
+	'/raw%ff%41', '/raw%FF%61', '/RAW%FF%41', '/raw%FF%41/', '/raw%FF%41?a=%E9',
+	'/caf%E9', '/CAF%C9', '/caf%e9', '/Caf%E9/', '/caf%C9', '/caf%E9?x=1', '/caf%3F',
+	'/caf%E9/menu', '/CAF%C9/menu', '/caf%E9/x', '/CAF%E9/x', '/caf%25E9', '/caf%C3%25A9',
+	'/x%E2%9C', '/x%E2%9CZ', '/x%ED%A0%80', '/x%C0%AF', '/x%F4%90%80%80',
+	'/q?name=caf%E9', '/q?name=CAF%C9', '/q?name=caf%3F', '/q?name=caf%C3%A9', '/q?NAME=caf%E9',
+	'/zero', '/zero?a=1', '/cleaned', '/cleaned?a=1', '/x0', '/x0?a=1',
 ];
 
 /** Every rule on its own, plus a few sets that test order. */
