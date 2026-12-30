@@ -11,6 +11,8 @@
   },
   "scripts": {
     "prepare": "git config core.hooksPath .githooks || true",
+    "check": "sh scripts/check.sh",
+    "check:full": "sh scripts/check.sh --full",
     "build": "pnpm --filter \"./packages/*\" run build",
     "typecheck": "pnpm --filter \"./packages/*\" run typecheck",
     "lint": "eslint . && prettier --check .",
@@ -22,6 +24,7 @@
     "test:php": "composer --working-dir=wordpress/wpdoctor-astro-headless-bridge test:unit",
     "test:php:integration": "wp-env run cli --env-cwd=wp-content/plugins/wpdoctor-astro-headless-bridge vendor/bin/phpunit --configuration phpunit.integration.xml.dist",
     "smoke:plugin": "sh scripts/smoke-plugin.sh",
+    "smoke:packages": "sh scripts/smoke-packages.sh",
     "leak-check": "sh scripts/leak-check.sh --tree",
     "changeset": "changeset",
     "version-packages": "changeset version && node scripts/sync-plugin-version.mjs",

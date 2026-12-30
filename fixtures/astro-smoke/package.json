@@ -1,0 +1,13 @@
+{
+  "name": "astro-smoke",
+  "private": true,
+  "description": "A minimal Astro 7 site that installs the packed packages. Run by scripts/smoke-packages.sh, which copies it to a temporary folder first.",
+  "type": "module",
+  "scripts": {
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "astro": "^7.0.0"
+  }
+}

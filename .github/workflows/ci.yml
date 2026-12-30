@@ -51,6 +51,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: publint and Are the Types Wrong
         run: pnpm check:packages
+      - name: Package smoke test (packed packages in a minimal Astro 7 site)
+        run: pnpm smoke:packages
 
   node:
     runs-on: ubuntu-latest

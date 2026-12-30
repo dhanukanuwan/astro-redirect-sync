@@ -35,7 +35,12 @@ pnpm test:php       # PHPUnit, unit suite (no WordPress needed)
 pnpm wp-env start   # WordPress on http://localhost:8888 (admin / password), with Redirection
 pnpm test:php:integration  # PHPUnit, integration suite, in wp-env
 pnpm smoke:plugin   # the plugin smoke test, in wp-env
+pnpm smoke:packages # the packed packages in a minimal Astro 7 site (fixtures/astro-smoke)
+pnpm check          # everything above that needs no Docker, in order
+pnpm check:full     # pnpm check, then wp-env: integration suite, plugin smoke test, parity
 ```
+
+[CONTRIBUTING.md](CONTRIBUTING.md) has the definition of done that these checks enforce.
 
 The packages are built with TypeScript 7 (`tsc`, from `@typescript/native`). ESLint's typed rules
 need TypeScript 6's API, so TypeScript 6 is installed as `typescript`, as
