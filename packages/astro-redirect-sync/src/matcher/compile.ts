@@ -7,7 +7,7 @@ import { lookupKey, pathMatches, readRequest, type RequestUrl } from './path.js'
 import { appendQuery, passQuery, readQuery, SourceQuery } from './query.js';
 import { compilePattern, keepRelative, patternMatches, replaceMatches, type Pattern } from './regex.js';
 import type { CompileOptions, MatchOptions, RedirectRule, RuleMatch } from './types.js';
-import type { QueryTree } from './php.js';
+import { explode, type QueryTree } from './php.js';
 
 /** Redirection files every regex rule under this key and tries them for every request. */
 const REGEX_KEY = 'regex';
@@ -41,7 +41,10 @@ export function compileRules(rules: readonly RedirectRule[], options: CompileOpt
 			pattern = compilePattern(rule.source, rule.ignoreCase);
 			if (pattern === null) {
 				uncompilable.push(rule.id);
-				options.onWarning?.(`Rule ${rule.id}: its pattern doesn't compile in JavaScript, so it never matches.`, rule.id);
+				options.onWarning?.(
+					`Rule ${String(rule.id)}: its pattern doesn't compile in JavaScript, so it never matches.`,
+					rule.id,
+				);
 			}
 		}
 
@@ -156,11 +159,11 @@ function targetForwardingQuery({ rule, pattern }: CompiledRule, request: Request
 	let named: QueryTree = new Map();
 
 	if (rule.regex) {
-		const path = request.decoded.split('?')[0] ?? '';
+		const path = explode(request.decoded, '?')[0];
 		if (pattern === null || !patternMatches(pattern, path)) {
 			return null;
 		}
-		target = keepRelative(rule.target, replaceMatches(pattern, rule.target, request.original.split('?')[0] ?? ''));
+		target = keepRelative(rule.target, replaceMatches(pattern, rule.target, explode(request.original, '?')[0]));
 	} else {
 		const source = new SourceQuery(rule.source, { ignoreCase: rule.ignoreCase, query: 'pass' });
 		if (!pathMatches(rule, request.decoded) || !source.matches(request.decoded)) {

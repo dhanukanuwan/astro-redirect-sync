@@ -13,7 +13,7 @@
  * pattern JavaScript can't compile never matches, as a pattern PCRE rejects
  * never matches in Redirection.
  */
-import { rawUrlDecode } from './php.js';
+import { explode, rawUrlDecode } from './php.js';
 
 const BYTE_BASE = 0xe000;
 const encoder = new TextEncoder();
@@ -81,9 +81,9 @@ export function replaceMatches(pattern: Pattern, target: string, request: string
 		}),
 	);
 
-	const parts = replaced.split('?');
-	if (parts.length === 2) {
-		return `${(parts[0] ?? '').replaceAll(' ', '%20')}?${(parts[1] ?? '').replaceAll(' ', '+')}`;
+	const [path, query, ...more] = explode(replaced, '?');
+	if (query !== undefined && more.length === 0) {
+		return `${path.replaceAll(' ', '%20')}?${query.replaceAll(' ', '+')}`;
 	}
 	return replaced.replaceAll(' ', '%20');
 }
@@ -101,10 +101,12 @@ export function keepRelative(target: string, replaced: string): string {
 
 	// Browsers read a backslash as a slash, and control characters are removed
 	// on the way, so check the target as it will finally be read.
+	// eslint-disable-next-line no-control-regex -- matching control characters is the point here.
 	const asRead = replaced.replaceAll('\\', '/').replace(/[\x00-\x20\x7f]/g, '');
 	if (!asRead.startsWith('//')) {
 		return replaced;
 	}
 
+	// eslint-disable-next-line no-control-regex -- as above, the leading control characters are stripped.
 	return replaced.replace(/^[/\\\x00-\x20\x7f]+/, '/');
 }

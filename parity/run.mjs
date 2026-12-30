@@ -17,9 +17,7 @@ const root = new URL('../', import.meta.url);
 const outDir = new URL('parity/out/', root);
 mkdirSync(outDir, { recursive: true });
 
-const { compileRules, matchRule } = await import(
-	new URL('packages/astro-redirect-sync/dist/index.js', root).href
-);
+const { compileRules, matchRule } = await import(new URL('packages/astro-redirect-sync/dist/index.js', root).href);
 
 const corpus = buildCorpus();
 writeFileSync(new URL('corpus.json', outDir), JSON.stringify(corpus));
@@ -37,7 +35,17 @@ if (savedIndex !== -1) {
 				new URL('parity/php/run.php', root).pathname,
 				new URL('corpus.json', outDir).pathname,
 			]
-		: ['pnpm', 'exec', 'wp-env', 'run', 'cli', 'wp', 'eval-file', 'wp-content/parity/php/run.php', 'wp-content/parity/out/corpus.json'];
+		: [
+				'pnpm',
+				'exec',
+				'wp-env',
+				'run',
+				'cli',
+				'wp',
+				'eval-file',
+				'wp-content/parity/php/run.php',
+				'wp-content/parity/out/corpus.json',
+			];
 	raw = execFileSync(command, args, {
 		cwd: root,
 		encoding: 'utf8',
@@ -76,7 +84,9 @@ console.log(`parity: ${php.sets.length} rule sets × ${corpus.urls.length} URLs 
 if (differences.length > 0) {
 	writeFileSync(new URL('differences.json', outDir), JSON.stringify(differences, null, 2));
 	for (const d of differences.slice(0, 25)) {
-		console.log(`\n${d.url}\n  rules: ${JSON.stringify(d.rules)}\n  php:   ${JSON.stringify(d.php)}\n  ts:    ${JSON.stringify(d.ts)}`);
+		console.log(
+			`\n${d.url}\n  rules: ${JSON.stringify(d.rules)}\n  php:   ${JSON.stringify(d.php)}\n  ts:    ${JSON.stringify(d.ts)}`,
+		);
 	}
 	console.error(`\nparity: ${differences.length} differences (all in parity/out/differences.json)`);
 	process.exit(1);

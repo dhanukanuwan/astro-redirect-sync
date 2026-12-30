@@ -13,7 +13,10 @@
     "prepare": "git config core.hooksPath .githooks || true",
     "build": "pnpm --filter \"./packages/*\" run build",
     "typecheck": "pnpm --filter \"./packages/*\" run typecheck",
-    "test": "vitest run --passWithNoTests",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "test": "vitest run --coverage",
+    "check:packages": "pnpm build && pnpm --filter \"./packages/*\" run check:package",
     "lint:php": "find wordpress -name '*.php' -not -path '*/vendor/*' -print0 | xargs -0 -n1 php -l",
     "leak-check": "sh scripts/leak-check.sh --tree",
     "changeset": "changeset",
@@ -22,11 +25,21 @@
     "parity": "pnpm build && node parity/run.mjs"
   },
   "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.6",
     "@changesets/changelog-github": "^2.0.1",
     "@changesets/cli": "^3.2.0",
+    "@eslint/js": "^10.0.1",
     "@types/node": "^24.0.0",
+    "@typescript/native": "npm:typescript@^7.1.2",
+    "@vitest/coverage-v8": "^5.1.2",
     "@wordpress/env": "^12.4.1",
-    "typescript": "^7.1.2",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "globals": "^17.15.1",
+    "prettier": "^3.10.3",
+    "publint": "^0.3.25",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript-eslint": "^8.79.0",
     "vitest": "^5.1.2"
   }
 }
