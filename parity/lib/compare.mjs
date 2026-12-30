@@ -118,3 +118,20 @@ export function environmentProblems(php, expected) {
 	}
 	return problems;
 }
+
+/**
+ * The rules worth showing for a difference: the whole set when it is small, otherwise only the
+ * rules either side answered with. A corpus made from a whole site's rules has thousands of
+ * rules in one set.
+ *
+ * @param {{ rules: { id: number }[], php: unknown, ts: unknown }} difference
+ * @param {number} [limit] Sets up to this size are shown whole.
+ * @returns {{ id: number }[]}
+ */
+export function involvedRules({ rules, php, ts }, limit = 5) {
+	if (rules.length <= limit) {
+		return rules;
+	}
+	const ids = [php, ts].filter(Array.isArray).map((answer) => answer[0]);
+	return rules.filter((rule) => ids.includes(rule.id));
+}

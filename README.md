@@ -87,6 +87,17 @@ pnpm parity:redirection --reset && pnpm wp-env start
 `pnpm parity:redirection` writes `.wp-env.override.json`. It won't replace one you wrote yourself
 unless you add `--force`, but `--reset` removes the file whoever wrote it.
 
+To check a site's own rules, export them to a corpus file with the shape `parity/corpus.mjs` builds
+(`{ "sets": [{ "rules": [...] }], "urls": [...] }`, each rule with all four flags) and run:
+
+```sh
+pnpm parity --corpus /path/to/corpus.json --out /path/to/results
+```
+
+`--out` keeps the corpus copy, Redirection's answers and the differences out of `parity/out`. wp-env
+only sees the repository's `parity` folder, so the PHP side reads a temporary copy there, which is
+removed when it is done. A file with the wrong shape is refused before anything runs.
+
 ### Leak check
 
 A pre-commit hook, a commit-message hook and CI check every change against a private list of
