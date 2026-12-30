@@ -16,7 +16,7 @@ export default defineConfig(
 		linterOptions: { reportUnusedDisableDirectives: 'error' },
 	},
 
-	globalIgnores(['**/dist/', '**/coverage/', '**/node_modules/', '**/vendor/', 'parity/out/', 'wordpress/']),
+	globalIgnores(['**/dist/', '**/coverage/', '**/node_modules/', '**/vendor/', 'parity/out/']),
 
 	// Package sources and tests: full type-checked rule sets.
 	{

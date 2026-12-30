@@ -1,12 +1,9 @@
 <?xml version="1.0"?>
-<ruleset name="WPDoctor Astro Headless Bridge">
-	<description>Coding standards for the plugin and the PHP side of the parity harness.</description>
+<ruleset name="Astro Headless Bridge parity harness">
+	<description>Coding standards for the PHP side of the parity harness.</description>
 
-	<file>.</file>
-	<file>../../parity/php</file>
+	<file>parity/php</file>
 
-	<exclude-pattern>*/vendor/*</exclude-pattern>
-	<exclude-pattern>*/node_modules/*</exclude-pattern>
 	<!-- Signatures copied from Redirection, for PHPStan only: they follow that plugin's names, not ours. -->
 	<exclude-pattern>*/parity/php/stubs/*</exclude-pattern>
 
@@ -25,24 +22,8 @@
 		<properties>
 			<property name="prefixes" type="array">
 				<element value="wpdoctor"/>
-				<element value="WPDoctor\AstroHeadlessBridge"/>
 			</property>
 		</properties>
-	</rule>
-
-	<rule ref="WordPress.WP.I18n">
-		<properties>
-			<property name="text_domain" type="array">
-				<element value="wpdoctor-astro-headless-bridge"/>
-			</property>
-		</properties>
-	</rule>
-
-	<!-- PSR-4 names files after their classes (src/Foo/BarBaz.php), not class-bar-baz.php. The tests
-	are autoloaded the same way, and PHPUnit finds them by the Test.php suffix. -->
-	<rule ref="WordPress.Files.FileName">
-		<exclude-pattern>*/src/*</exclude-pattern>
-		<exclude-pattern>*/tests/*</exclude-pattern>
 	</rule>
 
 	<!--

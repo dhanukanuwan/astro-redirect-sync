@@ -245,8 +245,6 @@ importers:
 
   packages/astro-wp-core: {}
 
-  wordpress/wpdoctor-astro-headless-bridge: {}
-
 packages:
 
   '@andrewbranch/untar.js@1.0.4':
