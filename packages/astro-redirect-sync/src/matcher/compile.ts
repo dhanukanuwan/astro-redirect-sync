@@ -184,11 +184,15 @@ function targetForwardingQuery({ rule, pattern }: CompiledRule, request: Request
 	return usable(appendQuery(target, forwarded));
 }
 
-/** A target cleaned as WordPress cleans it, or null if nothing usable is left. */
+/**
+ * A target cleaned as WordPress cleans it, or null when there is none.
+ *
+ * `Red_Item::get_match()` moves on to the next rule when the target, after
+ * replacement and query passing, is falsy in PHP: empty or `"0"`. Cleaning
+ * comes later, in `wp_redirect()`, so a target that cleans to nothing (only
+ * characters or raw bytes WordPress removes) still redirects, with an empty
+ * `Location`.
+ */
 function usable(target: string): string | null {
-	if (target === '') {
-		return null;
-	}
-	const location = sanitizeLocation(target);
-	return location === '' ? null : location;
+	return target === '' || target === '0' ? null : sanitizeLocation(target);
 }

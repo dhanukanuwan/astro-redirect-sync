@@ -1,7 +1,15 @@
 import { describe, expect, test } from 'vitest';
 import { compileRules, hasRule, matchRule, sanitizeLocation, type RedirectRule } from '../src/index.js';
 import { lookupKey } from '../src/matcher/path.js';
-import { buildQueryString, parseQueryString, rawUrlDecode, rawUrlEncode, type QueryTree } from '../src/matcher/php.js';
+import {
+	buildQueryString,
+	parseQueryString,
+	rawUrlDecode,
+	rawUrlEncode,
+	toLower,
+	toPhpBytes,
+	type QueryTree,
+} from '../src/matcher/php.js';
 import { missingParams } from '../src/matcher/query.js';
 
 let nextId = 1;
@@ -324,8 +332,22 @@ describe('the location', () => {
 		expect(sanitizeLocation('/a%0D%0Ab%0%0dd')).toBe('/ab');
 	});
 
-	test('a target that cleans to nothing gives no redirect', () => {
-		expect(locationFor([rule({ source: '/a', target: '"<>"' })], '/a')).toBeNull();
+	// Expected values from Redirection 5.10.1 in the parity harness.
+	test('a target that cleans to nothing still redirects, with an empty location', () => {
+		// wp_redirect() checks for an empty location before it cleans it.
+		const rules = [rule({ source: '/cleaned', target: '"<>"', query: 'pass' })];
+		expect(matchRule(compileRules(rules), '/cleaned')).toMatchObject({ status: 301, location: '' });
+		expect(locationFor(rules, '/cleaned?a=1')).toBe('?a=1');
+	});
+
+	test('a target of "0" gives no redirect, since PHP counts "0" as empty', () => {
+		const rules = [rule({ source: '/zero', target: '0', query: 'pass' })];
+		expect(matchRule(compileRules(rules), '/zero')).toBeNull();
+		expect(locationFor(rules, '/zero?a=1')).toBe('0?a=1');
+
+		const regex = [rule({ source: '^/x(.*)$', target: '$1', regex: true })];
+		expect(matchRule(compileRules(regex), '/x0')).toBeNull();
+		expect(locationFor(regex, '/x0?a=1')).toBe('0?a=1');
 	});
 
 	test('an empty target gives no redirect', () => {
@@ -368,14 +390,16 @@ describe('PHP functions', () => {
 		expect(buildQueryString(tree)).toBe('b=1');
 	});
 
-	test('rawurldecode() of escapes that aren’t UTF-8 decodes only their ASCII bytes, unlike PHP', () => {
-		// PHP decodes %FF to the byte 0xFF, which a JavaScript string can't hold. A known
-		// difference: a rule or request with such escapes can match differently.
-		expect(rawUrlDecode('%FF%41')).toBe('%FFA');
+	test('a lone surrogate outside the escaped-byte range, which PHP never produces, is encoded as U+FFFD', () => {
+		expect(rawUrlEncode('\uD800')).toBe('%EF%BF%BD');
+		expect(rawUrlEncode('a\uDFFFb')).toBe('a%EF%BF%BDb');
 	});
 
-	test('rawurlencode() leaves a lone surrogate, which PHP never produces, as it is', () => {
-		expect(rawUrlEncode('\uD800')).toBe('\uD800');
+	test('characters outside the Basic Multilingual Plane are four bytes, whatever their low surrogate', () => {
+		expect(rawUrlEncode('\u{1F600}')).toBe('%F0%9F%98%80');
+		expect(rawUrlEncode('\u{10080}')).toBe('%F0%90%82%80');
+		expect(rawUrlDecode('%F0%90%82%80')).toBe('\u{10080}');
+		expect(toPhpBytes('\u{10080}')).toEqual([0xf0, 0x90, 0x82, 0x80]);
 	});
 });
 
@@ -417,5 +441,88 @@ describe('missingParams', () => {
 		const ten = new Map([['a', nested(10, 'x')]]);
 		expect(missingParams(ten, new Map([['a', nested(10, 'y')]]))).toEqual(ten);
 		expect(missingParams(new Map([['a', nested(12, 'x')]]), new Map([['a', nested(12, 'y')]]))).toEqual(new Map());
+	});
+});
+
+// Bytes that aren't part of valid UTF-8, such as the 0xE9 of an old Latin-1 link. Expected values
+// from PHP 8.3 in wp-env (rawurldecode(), rawurlencode(), mb_strtolower()) and from Redirection
+// 5.10.1 in the parity harness.
+describe('bytes that are not UTF-8', () => {
+	test('rawurldecode() keeps each byte, and rawurlencode() gives it back', () => {
+		expect(rawUrlDecode('%FF%41')).toBe('\uDCFFA');
+		expect(rawUrlEncode(rawUrlDecode('%FF%41'))).toBe('%FFA');
+		expect(rawUrlEncode(rawUrlDecode('/caf%E9'))).toBe('%2Fcaf%E9');
+		expect(toPhpBytes(rawUrlDecode('/x%E2%9C'))).toEqual([0x2f, 0x78, 0xe2, 0x9c]);
+	});
+
+	test('valid UTF-8 next to an invalid byte still decodes', () => {
+		expect(rawUrlDecode('/x%E9%C3%A9')).toBe('/x\uDCE9\u00e9');
+	});
+
+	test('decoding twice joins bytes from both rounds, as PHP does', () => {
+		expect(rawUrlDecode(rawUrlDecode('/caf%C3%25A9'))).toBe('/caf\u00e9');
+		expect(rawUrlDecode(rawUrlDecode('/caf%25E9'))).toBe('/caf\uDCE9');
+	});
+
+	test.each([
+		['/CAF%C9', '/caf?'],
+		['/caf%E9', '/caf?'],
+		['/raw%FF%41', '/raw?a'],
+		['/x%E2%9C', '/x?'],
+		['/x%E2%9CZ', '/x?z'],
+		['/x%F0%9F%98', '/x?'],
+		['/x%C3%28', '/x?('],
+		['/x%ED%A0%80', '/x???'],
+		['/x%C0%AF', '/x??'],
+		['/x%80%80', '/x??'],
+		['/x%F4%90%80%80', '/x????'],
+		['/X%E0%80%80', '/x???'],
+		['/X%E0%A0%80', '/x\u0800'],
+		['/X%E9%C3%89', '/x?\u00e9'],
+	])('mb_strtolower() of %s gives %s: one "?" for each invalid part', (url, lower) => {
+		expect(toLower(rawUrlDecode(url))).toBe(lower);
+	});
+
+	test('a rule with an escape matches the same bytes however they are written', () => {
+		const rules = [rule({ source: '/caf%E9', target: '/cafe/' })];
+		expect(locationFor(rules, '/caf%E9')).toBe('/cafe/');
+		expect(locationFor(rules, '/caf%e9')).toBe('/cafe/');
+		expect(locationFor(rules, '/caf%25E9')).toBe('/cafe/');
+		expect(locationFor(rules, '/caf%C3%A9')).toBeNull();
+	});
+
+	test('"ignore case" folds an invalid byte to "?", which then starts a query', () => {
+		// mb_strtolower() turns /CAF\xC9/menu into /caf?/menu, so with "ignore case" the rule's
+		// own URL has a query that an exact rule doesn't expect.
+		const exact = rule({ source: '/CAF%C9/menu', target: '/menu/' });
+		expect(locationFor([exact], '/CAF%C9/menu')).toBe('/menu/');
+		expect(locationFor([{ ...exact, ignoreCase: true }], '/CAF%C9/menu')).toBeNull();
+		expect(locationFor([{ ...exact, ignoreCase: true, query: 'ignore' }], '/CAF%C9/menu')).toBe('/menu/');
+	});
+
+	test('"ignore case" leaves invalid bytes apart in the lookup key', () => {
+		const rules = [rule({ source: '/caf%E9', target: '/cafe/', ignoreCase: true })];
+		expect(locationFor(rules, '/CAF%E9')).toBe('/cafe/');
+		// Both paths lower to /caf?, but the keys are /caf%e9 and /caf%c9, so Redirection never
+		// fetches the rule for the second.
+		expect(locationFor(rules, '/CAF%C9')).toBeNull();
+	});
+
+	test('a regex matches and captures invalid bytes; WordPress drops them from the location', () => {
+		const raw = [rule({ source: '^/raw(.*)$', target: '/r$1', regex: true })];
+		expect(locationFor(raw, '/raw%FF%41')).toBe('/rA');
+		expect(locationFor(raw, '/raw%FF%41?a=%E9')).toBe('/rA?a=%E9');
+
+		const latin = [rule({ source: '^/caf%E9/(.*)', target: '/cafe/$1', regex: true, ignoreCase: true })];
+		expect(locationFor(latin, '/CAF%E9/x')).toBe('/cafe/x');
+		expect(locationFor(latin, '/caf%C3%A9/x')).toBeNull();
+
+		const whole = [rule({ source: '^/x(.*)$', target: '$1', regex: true })];
+		expect(matchRule(compileRules(whole), '/x%E2%9C')).toMatchObject({ location: '' });
+	});
+
+	test('wp_sanitize_redirect() escapes valid UTF-8 and removes invalid bytes', () => {
+		expect(sanitizeLocation('/a\uDCFFb')).toBe('/ab');
+		expect(sanitizeLocation('/caf\u00e9\uDCE9/\u{1F600}')).toBe('/caf%C3%A9/%F0%9F%98%80');
 	});
 });

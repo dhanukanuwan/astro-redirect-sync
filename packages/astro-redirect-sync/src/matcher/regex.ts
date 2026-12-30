@@ -13,25 +13,23 @@
  * pattern JavaScript can't compile never matches, as a pattern PCRE rejects
  * never matches in Redirection.
  */
-import { explode, rawUrlDecode } from './php.js';
+import { explode, fromPhpBytes, rawUrlDecode, toPhpBytes } from './php.js';
 
 const BYTE_BASE = 0xe000;
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 
-/** Text as PCRE sees it without UTF-8 mode: one character per byte. */
+/** Text as PCRE sees it without UTF-8 mode: one character per byte, escaped bytes included. */
 function toBytes(text: string): string {
 	let bytes = '';
-	for (const byte of encoder.encode(text)) {
+	for (const byte of toPhpBytes(text)) {
 		bytes += String.fromCharCode(byte < 0x80 ? byte : BYTE_BASE + byte);
 	}
 	return bytes;
 }
 
-/** Back from the byte form to text. */
+/** Back from the byte form to text. Bytes that aren't valid UTF-8 stay escaped. */
 function fromBytes(bytes: string): string {
 	return bytes.replace(/[\ue080-\ue0ff]+/g, (run) =>
-		decoder.decode(Uint8Array.from(run, (char) => char.charCodeAt(0) - BYTE_BASE)),
+		fromPhpBytes(Array.from(run, (char) => char.charCodeAt(0) - BYTE_BASE)),
 	);
 }
 
