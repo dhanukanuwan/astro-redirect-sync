@@ -31,7 +31,10 @@ pnpm test           # Vitest, failing under 90% line or branch coverage
 pnpm check:packages # publint and Are the Types Wrong on the packed packages
 pnpm lint:php       # WordPress Coding Standards and PHPCompatibilityWP (phpcs)
 pnpm stan           # PHPStan, level 8
+pnpm test:php       # PHPUnit, unit suite (no WordPress needed)
 pnpm wp-env start   # WordPress on http://localhost:8888 (admin / password), with Redirection
+pnpm test:php:integration  # PHPUnit, integration suite, in wp-env
+pnpm smoke:plugin   # the plugin smoke test, in wp-env
 ```
 
 The packages are built with TypeScript 7 (`tsc`, from `@typescript/native`). ESLint's typed rules
@@ -41,6 +44,20 @@ need TypeScript 6's API, so TypeScript 6 is installed as `typescript`, as
 The PHP tools are Composer dev dependencies of the plugin; their settings are in its
 `phpcs.xml.dist` and `phpstan.neon.dist`. Both also check the PHP side of the parity harness in
 `parity/php`. PHPStan has no baseline: fix what it finds rather than recording it.
+
+PHPUnit has two suites, each with its own configuration file:
+
+- `unit` (`phpunit.xml.dist`): plain PHPUnit, no WordPress. It runs anywhere.
+- `integration` (`phpunit.integration.xml.dist`): the WordPress test library that wp-env provides.
+  The tests use their own table prefix, so the local site's content is left alone.
+
+`pnpm smoke:plugin` activates the plugin with Redirection active and inactive. Each time it loads the
+front page, the admin screens and the REST routes, then it deactivates and uninstalls the plugin. It
+fails if `wp-content/debug.log` holds anything, or if Plugin Check reports an error. Plugin Check
+runs on the files that ship: it skips the paths in the plugin's `.distignore`, and the one check
+that applies only to plugins hosted on wordpress.org. The script lists the admin screens and REST
+routes to load; add each new one there. To run it on another PHP version, start wp-env with
+`WP_ENV_PHP_VERSION`, for example `WP_ENV_PHP_VERSION=8.6 pnpm wp-env start`.
 
 ### Leak check
 
