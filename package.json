@@ -18,7 +18,8 @@
     "leak-check": "sh scripts/leak-check.sh --tree",
     "changeset": "changeset",
     "version-packages": "changeset version && node scripts/sync-plugin-version.mjs",
-    "wp-env": "wp-env"
+    "wp-env": "wp-env",
+    "parity": "pnpm build && node parity/run.mjs"
   },
   "devDependencies": {
     "@changesets/changelog-github": "^2.0.1",

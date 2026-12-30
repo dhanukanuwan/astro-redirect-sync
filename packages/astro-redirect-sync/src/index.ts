@@ -2,6 +2,6 @@
  * @wpdoctor/astro-redirect-sync
  *
  * Applies the WordPress Redirection plugin's rules in Astro middleware.
- * The matcher arrives in Phase 1, the integration in Phase 3.
+ * The integration arrives in Phase 3; the matcher is here now.
  */
-export {};
+export * from './matcher/index.js';

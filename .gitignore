@@ -9,3 +9,4 @@ vendor/
 .DS_Store
 .wp-env.override.json
 *.log
+parity/out/
