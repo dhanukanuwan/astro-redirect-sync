@@ -1,0 +1,30 @@
+---
+// Imports both packed packages the way a site would, and runs the matcher on a made-up rule.
+import '@wpdoctor/astro-wp-core';
+import { compileRules, matchRule } from '@wpdoctor/astro-redirect-sync';
+
+const index = compileRules([
+	{
+		id: 1,
+		source: '/old-page/',
+		key: '/old-page',
+		target: '/new-page/',
+		status: 301,
+		regex: false,
+		ignoreCase: true,
+		ignoreTrailing: true,
+		query: 'exact',
+	},
+]);
+const match = matchRule(index, '/old-page/');
+---
+
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Package smoke test</title>
+	</head>
+	<body>
+		<p id="result">{match ? `${match.status} ${match.location}` : 'no match'}</p>
+	</body>
+</html>

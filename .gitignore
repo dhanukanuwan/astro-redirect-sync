@@ -10,3 +10,4 @@ vendor/
 .wp-env.override.json
 *.log
 parity/out/
+.phpunit.cache/
