@@ -11,7 +11,7 @@
  *
  * Prints JSON between two marker lines, so the caller can ignore wp-env's own output.
  *
- * @package WPDoctor\HeadlessBridge
+ * @package WPDoctor\AstroHeadlessBridge
  */
 
 if ( ! class_exists( 'Red_Item' ) ) {

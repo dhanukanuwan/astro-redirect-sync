@@ -1,4 +1,4 @@
-# Headless Bridge
+# Astro Headless Bridge
 
 A WordPress plugin and Astro integrations for sites that use WordPress as a headless CMS with an
 Astro frontend. Published by [WPDoctor](https://wpdoctor.se/).
@@ -7,7 +7,7 @@ Astro frontend. Published by [WPDoctor](https://wpdoctor.se/).
 
 | Package | What it is | Where it's released |
 |---|---|---|
-| [`wordpress/wpdoctor-headless-bridge`](wordpress/wpdoctor-headless-bridge) | **WPDoctor Headless Bridge**, the WordPress plugin | GitHub releases, with updates from the WordPress dashboard |
+| [`wordpress/wpdoctor-astro-headless-bridge`](wordpress/wpdoctor-astro-headless-bridge) | **WPDoctor Astro Headless Bridge**, the WordPress plugin | GitHub releases, with updates from the WordPress dashboard |
 | [`@wpdoctor/astro-redirect-sync`](packages/astro-redirect-sync) | Applies the Redirection plugin's rules in Astro middleware | npm |
 | [`@wpdoctor/astro-wp-core`](packages/astro-wp-core) | Shared core: request signing, WordPress client, storage adapters | npm |
 
@@ -47,7 +47,7 @@ pnpm changeset
 ```
 
 The plugin is a private workspace package, so changesets versions and tags it
-(`wpdoctor-headless-bridge@x.y.z`) without publishing it to npm. `pnpm version-packages` also copies
+(`wpdoctor-astro-headless-bridge@x.y.z`) without publishing it to npm. `pnpm version-packages` also copies
 its version into the plugin header.
 
 ## Licence

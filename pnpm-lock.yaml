@@ -215,7 +215,7 @@ importers:
 
   packages/astro-wp-core: {}
 
-  wordpress/wpdoctor-headless-bridge: {}
+  wordpress/wpdoctor-astro-headless-bridge: {}
 
 packages:
 

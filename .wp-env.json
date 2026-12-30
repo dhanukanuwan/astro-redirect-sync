@@ -4,7 +4,7 @@
   "core": "https://wordpress.org/wordpress-7.2.zip",
   "phpVersion": "8.3",
   "plugins": [
-    "./wordpress/wpdoctor-headless-bridge",
+    "./wordpress/wpdoctor-astro-headless-bridge",
     "https://downloads.wordpress.org/plugin/redirection.5.10.1.zip"
   ],
   "config": {

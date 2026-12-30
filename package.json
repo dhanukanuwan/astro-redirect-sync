@@ -1,5 +1,5 @@
 {
-  "name": "headless-bridge",
+  "name": "astro-headless-bridge",
   "private": true,
   "description": "WordPress plugin and Astro integrations for headless WordPress sites, by WPDoctor.",
   "license": "GPL-3.0-or-later",

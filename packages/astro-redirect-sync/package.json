@@ -8,10 +8,10 @@
   "homepage": "https://wpdoctor.se/",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/dhanukanuwan/headless-bridge.git",
+    "url": "git+https://github.com/dhanukanuwan/astro-headless-bridge.git",
     "directory": "packages/astro-redirect-sync"
   },
-  "bugs": "https://github.com/dhanukanuwan/headless-bridge/issues",
+  "bugs": "https://github.com/dhanukanuwan/astro-headless-bridge/issues",
   "type": "module",
   "sideEffects": false,
   "exports": {

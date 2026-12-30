@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/@changesets/config@4.1.0/schema.json",
-  "changelog": ["@changesets/changelog-github", { "repo": "dhanukanuwan/headless-bridge" }],
+  "changelog": ["@changesets/changelog-github", { "repo": "dhanukanuwan/astro-headless-bridge" }],
   "commit": false,
   "fixed": [],
   "linked": [],
