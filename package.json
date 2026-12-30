@@ -29,7 +29,8 @@
     "changeset": "changeset",
     "version-packages": "changeset version && node scripts/sync-plugin-version.mjs",
     "wp-env": "wp-env",
-    "parity": "pnpm build && node parity/run.mjs"
+    "parity": "pnpm build && node parity/run.mjs",
+    "parity:redirection": "node parity/use-redirection.mjs"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.6",

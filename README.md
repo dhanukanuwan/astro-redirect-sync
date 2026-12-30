@@ -71,6 +71,22 @@ matcher's. Any difference fails it, and the list is written to `parity/out/diffe
 also fails if the PHP side answers fewer rule sets or URLs than the corpus holds, so a PHP run that
 stopped early can't pass. CI runs it on every pull request and uploads the list when it fails.
 
+CI runs parity against the current Redirection release and the newest release of the previous
+minor, and against the current release's refactored code tree (`REDIRECTION_REFACTOR`) as well.
+The matcher follows the current release. Where an older release answers differently on purpose,
+because Redirection has fixed something since, the difference is listed in
+`parity/lib/known-differences.mjs` with the releases it applies to, and only other differences
+fail. To run another release locally:
+
+```sh
+pnpm parity:redirection 5.9.0            # or `5.10.1 --refactor`, or `latest`
+pnpm wp-env start && pnpm parity
+pnpm parity:redirection --reset && pnpm wp-env start
+```
+
+`pnpm parity:redirection` writes `.wp-env.override.json`. It won't replace one you wrote yourself
+unless you add `--force`, but `--reset` removes the file whoever wrote it.
+
 ### Leak check
 
 A pre-commit hook, a commit-message hook and CI check every change against a private list of

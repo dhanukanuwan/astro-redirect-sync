@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import { compileRules, matchRule } from '../../packages/astro-redirect-sync/src/index.ts';
-import { compare, completenessProblems, parsePhpOutput } from '../lib/compare.mjs';
+import {
+	compare,
+	completenessProblems,
+	environmentProblems,
+	expectedEnvironment,
+	parsePhpOutput,
+} from '../lib/compare.mjs';
 
 // Two invented rule sets and three URLs, with Redirection's answers as the PHP side prints them.
 const rule = (id, source, target) => ({
@@ -110,5 +116,51 @@ describe('PHP output', () => {
 	test('output without the marker lines is null', () => {
 		expect(parsePhpOutput('Error: Redirection is not active.')).toBeNull();
 		expect(parsePhpOutput('---WPDOCTOR-PARITY-BEGIN---')).toBeNull();
+	});
+});
+
+describe('expected environment', () => {
+	test('nothing is expected when the variables are unset or empty', () => {
+		expect(expectedEnvironment({})).toEqual({});
+		expect(expectedEnvironment({ PARITY_EXPECT_REDIRECTION: ' ', PARITY_EXPECT_REFACTOR: '' })).toEqual({});
+	});
+
+	test.each([
+		['true', true],
+		['TRUE', true],
+		['1', true],
+		['false', false],
+		['0', false],
+	])('PARITY_EXPECT_REFACTOR=%s expects refactor %s', (value, refactor) => {
+		expect(expectedEnvironment({ PARITY_EXPECT_REDIRECTION: '5.9.0', PARITY_EXPECT_REFACTOR: value })).toEqual({
+			redirection: '5.9.0',
+			refactor,
+		});
+	});
+
+	test('any other PARITY_EXPECT_REFACTOR is refused', () => {
+		expect(() => expectedEnvironment({ PARITY_EXPECT_REFACTOR: 'yes' })).toThrow('use true or false');
+	});
+
+	test('the release and code tree that were expected have no problems', () => {
+		const php = { redirection: '5.10.1', refactor: true };
+		expect(environmentProblems(php, { redirection: '5.10.1', refactor: true })).toEqual([]);
+		expect(environmentProblems(php, {})).toEqual([]);
+	});
+
+	test('another release or code tree is a problem for each', () => {
+		expect(
+			environmentProblems({ redirection: '5.9.0', refactor: false }, { redirection: '5.10.1', refactor: true }),
+		).toEqual([
+			'Redirection 5.9.0 answered; expected 5.10.1',
+			'the classic code tree answered; expected the refactored code tree',
+		]);
+		expect(environmentProblems({ redirection: '5.10.1', refactor: true }, { refactor: false })).toEqual([
+			'the refactored code tree answered; expected the classic code tree',
+		]);
+	});
+
+	test('output from before the code tree was reported does not pass as either tree', () => {
+		expect(environmentProblems({ redirection: '5.10.1' }, { refactor: false })).toHaveLength(1);
 	});
 });

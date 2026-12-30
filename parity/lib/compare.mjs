@@ -75,3 +75,46 @@ export function parsePhpOutput(raw) {
 	const json = raw.split('---WPDOCTOR-PARITY-BEGIN---')[1]?.split('---WPDOCTOR-PARITY-END---')[0];
 	return json ? JSON.parse(json) : null;
 }
+
+/**
+ * The Redirection release and code tree a run expects, from PARITY_EXPECT_REDIRECTION (a
+ * release such as `5.10.1`) and PARITY_EXPECT_REFACTOR (`true` or `false`). Unset means any.
+ *
+ * @param {Record<string, string | undefined>} env
+ * @returns {{ redirection?: string, refactor?: boolean }}
+ */
+export function expectedEnvironment(env) {
+	const expected = {};
+	const redirection = env.PARITY_EXPECT_REDIRECTION?.trim();
+	if (redirection) {
+		expected.redirection = redirection;
+	}
+	const refactor = env.PARITY_EXPECT_REFACTOR?.trim().toLowerCase();
+	if (refactor) {
+		if (!['true', 'false', '1', '0'].includes(refactor)) {
+			throw new Error(`PARITY_EXPECT_REFACTOR is "${refactor}"; use true or false.`);
+		}
+		expected.refactor = refactor === 'true' || refactor === '1';
+	}
+	return expected;
+}
+
+/**
+ * Problems when the PHP side ran another Redirection release or code tree than expected, for
+ * example because wp-env didn't pick up the override. Empty when it ran what was expected.
+ *
+ * @param {{ redirection?: unknown, refactor?: unknown }} php Parsed PHP output.
+ * @param {{ redirection?: string, refactor?: boolean }} expected
+ * @returns {string[]}
+ */
+export function environmentProblems(php, expected) {
+	const problems = [];
+	if (expected.redirection !== undefined && php.redirection !== expected.redirection) {
+		problems.push(`Redirection ${String(php.redirection)} answered; expected ${expected.redirection}`);
+	}
+	if (expected.refactor !== undefined && php.refactor !== expected.refactor) {
+		const tree = (refactor) => (refactor ? 'the refactored code tree' : 'the classic code tree');
+		problems.push(`${tree(php.refactor)} answered; expected ${tree(expected.refactor)}`);
+	}
+	return problems;
+}
