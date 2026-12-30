@@ -3,8 +3,7 @@
 # that fails.
 #
 #   pnpm check        everything that needs no Docker
-#   pnpm check:full   the same, then starts wp-env and runs the PHPUnit integration suite, the
-#                     plugin smoke test and the parity harness
+#   pnpm check:full   the same, then starts wp-env and runs the parity harness
 #
 # Usage: sh scripts/check.sh [--full]
 set -eu
@@ -37,17 +36,14 @@ run 'Leak check, working tree' sh scripts/leak-check.sh --tree
 run 'Leak check, staged changes' sh scripts/leak-check.sh --staged
 run 'ESLint and Prettier' $PNPM lint
 run 'TypeScript' $PNPM typecheck
-run 'PHP_CodeSniffer (WPCS, PHPCompatibilityWP)' $PNPM lint:php
-run 'PHPStan' $PNPM stan
+run 'PHP_CodeSniffer on the parity harness (WPCS, PHPCompatibilityWP)' $PNPM lint:php
+run 'PHPStan on the parity harness' $PNPM stan
 run 'Vitest with coverage' $PNPM test
-run 'PHPUnit, unit suite' $PNPM test:php
 run 'Package build, publint and Are the Types Wrong' $PNPM check:packages
 run 'Package smoke test' sh scripts/smoke-packages.sh
 
 if [ "$FULL" = yes ]; then
 	run 'Start wp-env' $PNPM wp-env start
-	run 'PHPUnit, integration suite' $PNPM test:php:integration
-	run 'Plugin smoke test' sh scripts/smoke-plugin.sh
 	run 'Parity harness' $PNPM parity
 fi
 
