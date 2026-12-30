@@ -38,6 +38,7 @@ pnpm stan           # PHPStan, level 8, on parity/php
 pnpm wp-env start   # WordPress on http://localhost:8890 (admin / password), with Redirection
 pnpm smoke:packages # the packed packages in a minimal Astro 7 site (fixtures/astro-smoke)
 pnpm parity         # Redirection's answers against the matcher's, in wp-env (parity/)
+pnpm contract:check # contract/ is up to date with the corpus
 pnpm check          # everything above that needs no Docker, in order
 pnpm check:full     # pnpm check, then wp-env: parity
 ```
@@ -92,6 +93,16 @@ pnpm parity --corpus /path/to/corpus.json --out /path/to/results
 `--out` keeps the corpus copy, Redirection's answers and the differences out of `parity/out`. wp-env
 only sees the repository's `parity` folder, so the PHP side reads a temporary copy there, which is
 removed when it is done. A file with the wrong shape is refused before anything runs.
+
+### Contract with the plugin
+
+`contract/` holds the test data the WordPress plugin is held to: the parity corpus
+(`corpus.json`), and the rules Redirection resolves from it on the pinned release (`rules.json`).
+The plugin repository keeps a copy and fails its CI when the copy differs from `main` here.
+`pnpm contract:check` checks the files without WordPress, and `pnpm parity` checks `rules.json`
+against Redirection whenever it runs the built-in corpus on the pinned release. After changing the
+corpus or the pin, rewrite them with `pnpm parity --update-contract`. See
+[contract/README.md](contract/README.md).
 
 ### Leak check
 

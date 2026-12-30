@@ -40,6 +40,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: ESLint and Prettier
         run: pnpm lint
+      - name: Contract files are up to date
+        run: pnpm contract:check
 
   packages:
     runs-on: ubuntu-latest

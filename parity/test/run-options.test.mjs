@@ -28,7 +28,7 @@ const valid = () => ({ sets: [{ rules: [rule(1), rule(2)] }], urls: ['/old-1', '
 
 describe('options', () => {
 	test('no options use the built-in corpus and parity/out', () => {
-		expect(parityOptions([], '/work')).toEqual({ corpus: null, out: null, phpResults: null });
+		expect(parityOptions([], '/work')).toEqual({ corpus: null, out: null, phpResults: null, updateContract: false });
 	});
 
 	test('paths are resolved against the directory the command ran in', () => {
@@ -36,7 +36,13 @@ describe('options', () => {
 			corpus: '/work/c.json',
 			out: '/tmp/o',
 			phpResults: '/work/r.txt',
+			updateContract: false,
 		});
+	});
+
+	test('--update-contract writes contract/ instead of checking it', () => {
+		expect(parityOptions(['--update-contract'], '/work').updateContract).toBe(true);
+		expect(() => parityOptions(['--update-contract=yes'], '/work')).toThrow();
 	});
 
 	test('an unknown option or a stray argument is refused', () => {
