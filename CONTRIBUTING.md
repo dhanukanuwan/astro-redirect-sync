@@ -11,7 +11,8 @@ pull request in each repository.
 ## Setup
 
 You need Node 24 (`nvm use`), pnpm (`corepack enable`), PHP 8.3 or later with Composer, and Docker
-for the local WordPress that the parity harness runs in.
+for the local WordPress that the parity harness runs in, and for the Redis the storage adapters are
+tested against.
 
 ```sh
 pnpm install
@@ -47,10 +48,14 @@ own feature works.
    - the package build, `publint`, and Are the Types Wrong
    - the package smoke test: the packed packages install into a minimal Astro 7 site, which builds
      and answers a request
-2. **`pnpm check:full` passes.** It runs `pnpm check`, then the parity harness in wp-env with
-   Docker: **0 differences** between Redirection and the TypeScript matcher, and `contract/rules.json`
-   equal to what Redirection resolved.
-3. **CI is green** on the pull request. CI runs the tests on Node 22, 24 and 26.
+2. **`pnpm check:full` passes.** It runs `pnpm check`, then, with Docker:
+   - the storage adapters' contract suite against real services (`sh scripts/test-services.sh`):
+     `redis()` with node-redis and ioredis against Redis, and with Upstash's REST client against
+     serverless-redis-http. The containers are removed afterwards.
+   - the parity harness in wp-env: **0 differences** between Redirection and the TypeScript
+     matcher, and `contract/rules.json` equal to what Redirection resolved.
+3. **CI is green** on the pull request. CI runs the tests on Node 22, 24 and 26, and the storage
+   suite against Redis and serverless-redis-http service containers.
 4. **Tests cover the change.** Every new behavior has a test. No skipped or focused tests, and no
    PHPStan baseline. A `phpcs:ignore`, `@ts-expect-error` or `eslint-disable` carries a comment
    that says why.

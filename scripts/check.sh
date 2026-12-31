@@ -3,7 +3,8 @@
 # that fails.
 #
 #   pnpm check        everything that needs no Docker
-#   pnpm check:full   the same, then starts wp-env and runs the parity harness
+#   pnpm check:full   the same, then the storage adapters against Redis in Docker, and the parity
+#                     harness in wp-env
 #
 # Usage: sh scripts/check.sh [--full]
 set -eu
@@ -46,6 +47,7 @@ run 'Package build, publint and Are the Types Wrong' $PNPM check:packages
 run 'Package smoke test' sh scripts/smoke-packages.sh
 
 if [ "$FULL" = yes ]; then
+	run 'Storage adapters against Redis and Upstash REST (Docker)' sh scripts/test-services.sh
 	run 'Start wp-env' $PNPM wp-env start
 	run 'Parity harness' $PNPM parity
 fi

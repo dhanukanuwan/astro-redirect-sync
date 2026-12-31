@@ -42,3 +42,10 @@ export {
 } from './storage/storage.js';
 export { memory } from './storage/memory.js';
 export { cloudflareKV, type KVListPage, type KVNamespaceLike } from './storage/cloudflare-kv.js';
+export {
+	redis,
+	type IORedisClientLike,
+	type NodeRedisClientLike,
+	type RedisClientLike,
+	type UpstashClientLike,
+} from './storage/redis.js';

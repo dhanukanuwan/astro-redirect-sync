@@ -23,7 +23,8 @@ Documentation: [wpdoctor.se](https://wpdoctor.se/).
 ## Development
 
 You need Node 24 (`nvm use`), pnpm (`corepack enable`, or `npx pnpm@12`), PHP 8.3 or later with
-Composer, and Docker for the local WordPress that the parity harness runs in.
+Composer, and Docker for the local WordPress that the parity harness runs in and the Redis that the
+storage adapters are tested against.
 
 ```sh
 pnpm install        # also points git at the hooks in .githooks
@@ -32,6 +33,8 @@ pnpm build          # first: the packages import each other through their builds
 pnpm typecheck      # TypeScript, sources and tests
 pnpm lint           # ESLint and Prettier; `pnpm format` fixes formatting
 pnpm test           # Vitest, failing under 90% line or branch coverage
+pnpm test:services  # the storage adapters against Redis and Upstash's REST API: needs REDIS_URL, UPSTASH_URL, UPSTASH_TOKEN
+sh scripts/test-services.sh # starts both in Docker, runs pnpm test:services, removes them
 pnpm check:packages # publint and Are the Types Wrong on the packed packages
 pnpm lint:php       # WordPress Coding Standards and PHPCompatibilityWP (phpcs), on parity/php
 pnpm stan           # PHPStan, level 8, on parity/php
@@ -41,7 +44,7 @@ pnpm parity         # Redirection's answers against the matcher's, in wp-env (pa
 pnpm contract:check # contract/ is up to date with the corpus, the signing reference and the payload and notify examples
 pnpm contract:update # rewrites contract/signing.json, contract/payload.json and contract/notify.json
 pnpm check          # everything above that needs no Docker, in order
-pnpm check:full     # pnpm check, then wp-env: parity
+pnpm check:full     # pnpm check, then with Docker: the storage services, and parity in wp-env
 ```
 
 [CONTRIBUTING.md](CONTRIBUTING.md) has the definition of done that these checks enforce.
