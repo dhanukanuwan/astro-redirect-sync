@@ -1,14 +1,7 @@
 /**
  * The `memory()` adapter: a store inside this one process.
  */
-import { assertStorageKey, assertStoragePrefix, type Storage } from './storage.js';
-
-/** Runs `work` as a promise, so a refused key rejects like a store's error instead of throwing. */
-function later<T>(work: () => T): Promise<T> {
-	return new Promise((resolve) => {
-		resolve(work());
-	});
-}
+import { assertStorageKey, assertStoragePrefix, later, type Storage } from './storage.js';
 
 /**
  * Keeps everything in this process's memory, so nothing survives a restart and nothing is shared

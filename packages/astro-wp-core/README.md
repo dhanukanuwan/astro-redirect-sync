@@ -120,8 +120,9 @@ interface Storage {
 }
 ```
 
-- **Keys** are 1–200 characters of `A–Z a–z 0–9 : . _ -`, and case counts. An adapter refuses any
-  other key with a `TypeError` (`isStorageKey()` and `assertStorageKey()` check one).
+- **Keys** are 1–200 characters of `A–Z a–z 0–9 : . _ -`, other than `.` and `..`, and case counts.
+  An adapter refuses any other key with a `TypeError` (`isStorageKey()` and `assertStorageKey()`
+  check one).
 - **Values** are strings, kept exactly.
 - `get()` gives `null` for a key that isn't there. `set()` replaces; deleting a missing key is no
   error.
@@ -143,7 +144,27 @@ restart. Right for a single Node server, where the notify reaches the one proces
 several instances only the one that gets the notify learns of it: poll as well, or use a shared
 store.
 
-Adapters for Workers KV, Netlify Blobs and Redis follow. Each one passes the same contract tests
+### `cloudflareKV(namespace)`
+
+```js
+import { env } from 'cloudflare:workers';
+import { cloudflareKV } from '@wpdoctor/astro-wp-core';
+
+const storage = cloudflareKV(env.REDIRECTS);
+```
+
+Keeps the store in a Workers KV namespace, which every location of the Worker shares. It takes the
+binding itself, so this package never imports `cloudflare:workers` and still builds for Node. An
+integration's own `cloudflareKV({ binding })` option looks the binding up for you. A missing
+binding (`undefined`) is refused with a `TypeError`.
+
+KV's limits apply:
+
+- A write takes up to 60 seconds to reach other locations.
+- One write per second to the same key.
+- `list()` reads every page, at 1,000 keys a page.
+
+Adapters for Netlify Blobs and Redis follow. Each one passes the same contract tests
 (`packages/astro-wp-core/test/storage-contract.ts`).
 
 ## Licence

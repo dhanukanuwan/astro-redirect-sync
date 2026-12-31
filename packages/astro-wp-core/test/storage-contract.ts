@@ -131,6 +131,15 @@ export function storageContract(
 				expect(await storage.list('')).toEqual([key]);
 			});
 
+			test('keys of dots, other than . and ..', async () => {
+				for (const key of ['...', '.a', 'a.', '.:.']) {
+					await storage.set(key, key);
+				}
+				for (const key of ['...', '.a', 'a.', '.:.']) {
+					expect(await storage.get(key)).toBe(key);
+				}
+			});
+
 			test(`a key of ${String(MAX_STORAGE_KEY_LENGTH)} characters`, async () => {
 				const key = `rules:${'a'.repeat(MAX_STORAGE_KEY_LENGTH - 'rules:'.length)}`;
 				await storage.set(key, 'long');
@@ -192,6 +201,13 @@ export function storageContract(
 				);
 			});
 
+			test('a prefix of dots', async () => {
+				await storage.set('.a', '');
+				await storage.set('..b', '');
+				expect(sorted(await storage.list('.'))).toEqual(['..b', '.a']);
+				expect(await storage.list('..')).toEqual(['..b']);
+			});
+
 			test('a prefix no key has gives nothing', async () => {
 				expect(await storage.list('missing')).toEqual([]);
 			});
@@ -211,6 +227,8 @@ export function storageContract(
 		describe('keys outside the contract', () => {
 			const invalid = [
 				['empty', ''],
+				['only a dot', '.'],
+				['only two dots', '..'],
 				['a space', 'rules v1'],
 				['a slash', 'rules/v1'],
 				['a wildcard', 'rules*'],
@@ -226,7 +244,10 @@ export function storageContract(
 				expect(await storage.list('')).toEqual([]);
 			});
 
-			test.each(invalid.filter(([, key]) => key !== ''))('a prefix with %s is refused', async (_name, prefix) => {
+			// An empty prefix lists every key, and keys such as `.a` start with `.` or `..`.
+			const invalidPrefixes = invalid.filter(([, key]) => key !== '' && key !== '.' && key !== '..');
+
+			test.each(invalidPrefixes)('a prefix with %s is refused', async (_name, prefix) => {
 				await expect(storage.list(prefix)).rejects.toThrow(TypeError);
 			});
 		});

@@ -2,3 +2,6 @@ packages:
   - packages/*
 allowBuilds:
   fs-ext-extra-prebuilt: true
+  # Miniflare's workerd binary comes from its platform package; the install script only checks
+  # it, and the storage tests run without it.
+  workerd: false
