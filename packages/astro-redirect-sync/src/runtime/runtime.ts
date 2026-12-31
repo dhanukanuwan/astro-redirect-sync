@@ -14,7 +14,7 @@ import { matchRule, type RuleIndex, type RuleMatch } from '../matcher/index.js';
 import { fetchRules } from '../wordpress.js';
 import { backgroundFor } from './background.js';
 import { createRedirectMiddleware, type RedirectMiddlewareOptions } from './middleware.js';
-import { exclusionTest, type RuntimeSettings } from './settings.js';
+import { WORDPRESS_URL_VARIABLE, exclusionTest, isWordPressUrl, type RuntimeSettings } from './settings.js';
 import { createRedirectStore, type RedirectStore } from './store.js';
 import { SECRET_VARIABLE, createSyncHandler } from './sync.js';
 
@@ -24,6 +24,8 @@ export interface RuntimeOptions {
 	storage: () => Promise<Storage>;
 	/** The shared secret, read at runtime. */
 	secret: () => string | undefined;
+	/** WPDOCTOR_WORDPRESS_URL, read at runtime: the address when the settings have none. */
+	wordpressUrl?: (() => string | undefined) | undefined;
 	/** The `fetch` to reach WordPress with. Default: the global one. */
 	fetch?: typeof globalThis.fetch | undefined;
 	/** Told what went wrong when the rules in use are kept. Default: `console.warn`. */
@@ -78,8 +80,28 @@ export function createRuntime(options: RuntimeOptions): Runtime {
 			throw error;
 		}));
 
-	/** A client signed with the secret as it is now. */
-	let client: { secret: string; wordpress: WordPressClient } | undefined;
+	/** The WordPress site's address: the option's, else WPDOCTOR_WORDPRESS_URL's as it is now. */
+	function wordpressUrl(): string {
+		if (settings.wordpressUrl !== undefined) {
+			return settings.wordpressUrl;
+		}
+		const url = options.wordpressUrl?.() ?? '';
+		if (url === '') {
+			throw new Error(
+				`This site has no WordPress address to pull the rules from: set the server environment variable ${WORDPRESS_URL_VARIABLE}, or the integration's wordpressUrl option.`,
+			);
+		}
+		// The value isn't repeated: it may hold credentials, and this goes to logs.
+		if (!isWordPressUrl(url)) {
+			throw new Error(
+				`This site's ${WORDPRESS_URL_VARIABLE} isn't the address of a WordPress site: it starts with https:// or http://, without a user name or password.`,
+			);
+		}
+		return url;
+	}
+
+	/** A client for the address and signed with the secret as they are now. */
+	let client: { secret: string; url: string; wordpress: WordPressClient } | undefined;
 	function wordpress(): WordPressClient {
 		const secret = options.secret() ?? '';
 		if (!isUsableSecret(secret)) {
@@ -87,11 +109,13 @@ export function createRuntime(options: RuntimeOptions): Runtime {
 				`This site has no ${SECRET_VARIABLE} of ${String(MIN_SECRET_LENGTH)} bytes or more, so it can't sign its request for the rules.`,
 			);
 		}
-		if (client?.secret !== secret) {
+		const url = wordpressUrl();
+		if (client?.secret !== secret || client.url !== url) {
 			client = {
 				secret,
+				url,
 				wordpress: wordpressClient({
-					url: settings.wordpressUrl,
+					url,
 					restUrl: settings.restUrl,
 					auth: { secret },
 					fetch: options.fetch,

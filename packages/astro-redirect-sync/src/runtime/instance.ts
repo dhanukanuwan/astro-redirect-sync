@@ -7,7 +7,7 @@ import { getSecret } from 'astro:env/server';
 import { settings, storage } from 'virtual:@wpdoctor/astro-redirect-sync/config';
 import { createStorage, type StorageDescriptor } from '../storage/descriptor.js';
 import { createRuntime } from './runtime.js';
-import type { RuntimeSettings } from './settings.js';
+import { WORDPRESS_URL_VARIABLE, type RuntimeSettings } from './settings.js';
 import { SECRET_VARIABLE } from './sync.js';
 
 export const runtime = createRuntime({
@@ -15,4 +15,5 @@ export const runtime = createRuntime({
 	storage: () =>
 		createStorage(storage.descriptor as StorageDescriptor, storage.factory, { env: (name) => getSecret(name) }),
 	secret: () => getSecret(SECRET_VARIABLE),
+	wordpressUrl: () => getSecret(WORDPRESS_URL_VARIABLE),
 });

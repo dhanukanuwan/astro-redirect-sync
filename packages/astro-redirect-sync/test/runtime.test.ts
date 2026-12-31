@@ -247,6 +247,78 @@ describe('the rules', () => {
 	});
 });
 
+describe('the WordPress address', () => {
+	test('without wordpressUrl in the settings: WPDOCTOR_WORDPRESS_URL, read when the rules are pulled', async () => {
+		const { runtime, wordpress } = setup({
+			settings: { wordpressUrl: undefined },
+			wordpressUrl: () => 'https://cms.example.org/',
+		});
+		expect(await runtime.isRedirected('/old-page', { locals })).toBe(true);
+		expect(wordpress.state.requests[0]?.url).toBe('https://cms.example.org/wp-json/wpdoctor/v1/redirects');
+	});
+
+	test('the option wins: WPDOCTOR_WORDPRESS_URL isn’t read', async () => {
+		const variable = vi.fn(() => 'https://cms.example.org');
+		const { runtime, wordpress } = setup({ wordpressUrl: variable });
+		await runtime.getRedirectIndex({ locals });
+		expect(wordpress.state.requests[0]?.url).toBe('https://cms.example.com/wp-json/wpdoctor/v1/redirects');
+		expect(variable).not.toHaveBeenCalled();
+	});
+
+	test('a changed WPDOCTOR_WORDPRESS_URL gets a client for the new address', async () => {
+		const env = { url: 'https://cms.example.org' };
+		const { runtime, wordpress } = setup({
+			settings: { wordpressUrl: undefined, pollInterval: 60 },
+			wordpressUrl: () => env.url,
+		});
+		await runtime.getRedirectIndex({ locals });
+		env.url = 'https://staging.example.org';
+		time += 61_000;
+		await runtime.getRedirectIndex({ locals });
+		await settle();
+		expect(wordpress.state.requests.map((request) => request.url)).toEqual([
+			'https://cms.example.org/wp-json/wpdoctor/v1/redirects',
+			'https://staging.example.org/wp-json/wpdoctor/v1/redirects',
+		]);
+	});
+
+	test.each([
+		['not set', undefined],
+		['empty', ''],
+	])(
+		'neither the option nor WPDOCTOR_WORDPRESS_URL (%s): 502, and the warning says what to set',
+		async (_name, url) => {
+			const { runtime, wordpress } = setup({ settings: { wordpressUrl: undefined }, wordpressUrl: () => url });
+			const answer = await runtime.sync(notifyRequest(), locals);
+			expect(answer.status).toBe(502);
+			expect(await answer.json()).toEqual({
+				error: 'wordpress',
+				message:
+					"The rules couldn't be pulled from WordPress: This site has no WordPress address to pull the rules from: set the server environment variable WPDOCTOR_WORDPRESS_URL, or the integration's wordpressUrl option.",
+			});
+			expect(await runtime.redirectFor('/old-page')).toBeNull();
+			expect(warnings).toEqual([expect.stringContaining('set the server environment variable WPDOCTOR_WORDPRESS_URL')]);
+			expect(wordpress.fetch).not.toHaveBeenCalled();
+		},
+	);
+
+	test.each([
+		['not a URL', 'cms.example.org'],
+		['not http', 'ftp://cms.example.org'],
+		['with a password', 'https://admin:hunter2@cms.example.org'],
+	])('a WPDOCTOR_WORDPRESS_URL that is %s: refused, without repeating it', async (_name, url) => {
+		const { runtime, wordpress } = setup({ settings: { wordpressUrl: undefined }, wordpressUrl: () => url });
+		const answer = await runtime.sync(notifyRequest(), locals);
+		expect(answer.status).toBe(502);
+		const { message } = (await answer.json()) as { message: string };
+		expect(message).toBe(
+			"The rules couldn't be pulled from WordPress: This site's WPDOCTOR_WORDPRESS_URL isn't the address of a WordPress site: it starts with https:// or http://, without a user name or password.",
+		);
+		expect(message).not.toContain(url);
+		expect(wordpress.fetch).not.toHaveBeenCalled();
+	});
+});
+
 describe('redirectFor() and isRedirected()', () => {
 	test.each([
 		['a path', '/old-page', '/new-page'],

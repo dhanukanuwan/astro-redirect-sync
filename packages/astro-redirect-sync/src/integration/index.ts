@@ -7,7 +7,7 @@ import { isAbsolute, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AstroConfig, AstroIntegration } from 'astro';
 import { envField } from 'astro/config';
-import { toExclusion, type RuntimeSettings } from '../runtime/settings.js';
+import { WORDPRESS_URL_VARIABLE, toExclusion, type RuntimeSettings } from '../runtime/settings.js';
 import { SECRET_VARIABLE } from '../runtime/sync.js';
 import type { StorageDescriptor } from '../storage/descriptor.js';
 import { resolveOptions, type RedirectSyncOptions, type ResolvedOptions } from './options.js';
@@ -130,7 +130,7 @@ export function virtualModule(settings: RuntimeSettings, descriptor: StorageDesc
  *
  * @throws {TypeError} When an option is invalid, naming each and what it takes.
  */
-export default function redirectSync(options: RedirectSyncOptions): AstroIntegration {
+export default function redirectSync(options: RedirectSyncOptions = {}): AstroIntegration {
 	const resolved = resolveOptions(options);
 	let settings: RuntimeSettings | undefined;
 	let root: URL | undefined;
@@ -160,10 +160,22 @@ export default function redirectSync(options: RedirectSyncOptions): AstroIntegra
 		hooks: {
 			'astro:config:setup'({ config, updateConfig, addMiddleware, injectRoute }) {
 				updateConfig({
-					// Optional, so a site without it still builds; its sync route then answers 503.
 					env: {
 						schema: {
+							// Optional, so a site without it still builds; its sync route then answers 503.
 							[SECRET_VARIABLE]: envField.string({ context: 'server', access: 'secret', optional: true }),
+							// Without the option, the address comes from the environment at runtime:
+							// `secret` is what makes Astro read a variable then, not at build time.
+							// Without either, the sync route answers 502 and nothing is redirected.
+							...(resolved.wordpressUrl === undefined
+								? {
+										[WORDPRESS_URL_VARIABLE]: envField.string({
+											context: 'server',
+											access: 'secret',
+											optional: true,
+										}),
+									}
+								: {}),
 						},
 					},
 					// The runtime imports astro:* modules, which only work bundled.

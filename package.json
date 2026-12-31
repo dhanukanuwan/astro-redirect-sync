@@ -25,6 +25,7 @@
     "smoke:packages": "sh scripts/smoke-packages.sh",
     "e2e": "node e2e/run.mjs",
     "e2e:plugin": "sh scripts/e2e-plugin.sh",
+    "astro-add": "sh scripts/astro-add.sh",
     "leak-check": "sh scripts/leak-check.sh --tree",
     "changeset": "changeset",
     "version-packages": "changeset version",

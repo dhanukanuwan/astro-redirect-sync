@@ -4,7 +4,8 @@
 #
 #   pnpm check        everything that needs no Docker
 #   pnpm check:full   the same, then the storage adapters against Redis in Docker, the parity
-#                     harness in wp-env, and the e2e suite in a wp-env of its own
+#                     harness in wp-env, the e2e suite in a wp-env of its own, and astro add with
+#                     the packages from a local registry
 #
 # Usage: sh scripts/check.sh [--full]
 set -eu
@@ -52,6 +53,7 @@ if [ "$FULL" = yes ]; then
 	run 'Parity harness' $PNPM parity
 	run 'e2e: examples/astro-node with WordPress (wp-env)' $PNPM e2e node
 	run 'e2e: examples/astro-cloudflare with WordPress (wp-env, workerd)' $PNPM e2e cloudflare
+	run 'astro add, from a local registry (Verdaccio in Docker)' sh scripts/astro-add.sh
 fi
 
 printf '\ncheck: OK\n'

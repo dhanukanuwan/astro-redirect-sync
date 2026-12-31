@@ -184,6 +184,22 @@ jobs:
             parity/out/php-results.txt
           if-no-files-found: ignore
 
+  astro-add:
+    # `astro add @wpdoctor/astro-redirect-sync` in a fresh site, with the packages published to a
+    # local registry (Verdaccio, in Docker) first; the site it configures must build and sync.
+    name: astro add (local registry)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: astro add, from Verdaccio
+        run: pnpm astro-add
+
   e2e:
     # An example site against WordPress with Redirection and the WPDoctor plugin, in wp-env: rules
     # changed through Redirection's REST API must reach the site (e2e/run.mjs). The plugin comes

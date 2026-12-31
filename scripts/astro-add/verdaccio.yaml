@@ -1,0 +1,22 @@
+# The local registry for scripts/astro-add.sh: our packages are published here and only here, and
+# everything else comes from npm through it.
+storage: /verdaccio/storage/data
+auth:
+  htpasswd:
+    file: /verdaccio/storage/htpasswd
+    max_users: 10
+uplinks:
+  npmjs:
+    url: https://registry.npmjs.org/
+packages:
+  '@wpdoctor/*':
+    access: $all
+    publish: $authenticated
+  '**':
+    access: $all
+    publish: $authenticated
+    proxy: npmjs
+log:
+  type: stdout
+  format: pretty
+  level: warn

@@ -15,7 +15,7 @@ import {
 import { runtime } from '../src/runtime/instance.js';
 import { VERSION_KEY, rulesKey } from '../src/runtime/store.js';
 import { variables } from './stubs/astro-env-server.js';
-import { made, stubStorage } from './stubs/runtime-config.js';
+import { made, settings, stubStorage } from './stubs/runtime-config.js';
 
 const fetch = vi.fn<() => Promise<Response>>(() =>
 	Promise.reject(new Error('WordPress is not asked while the store has the rules')),
@@ -75,6 +75,34 @@ test('the sync route checks the signature with WPDOCTOR_SECRET from getSecret()'
 	const answer = await runtime.sync(request(), {});
 	expect(answer.status).toBe(200);
 	expect(await answer.json()).toEqual(notify.answers.find((candidate) => candidate.name === 'unchanged')?.body);
+});
+
+test('without wordpressUrl in the settings, WPDOCTOR_WORDPRESS_URL from getSecret() is the address', async () => {
+	const sent = notify.requests.find((candidate) => candidate.frontend === 'https://www.example.com');
+	if (sent === undefined) {
+		throw new Error('notify.json has no request for https://www.example.com');
+	}
+	const given = settings.wordpressUrl;
+	settings.wordpressUrl = undefined;
+	variables.WPDOCTOR_WORDPRESS_URL = 'https://cms.example.org';
+	const asked: string[] = [];
+	fetch.mockImplementation((...args: unknown[]) => {
+		asked.push(String(args[0]));
+		return Promise.resolve(
+			new Response(JSON.stringify(example.payload), { headers: { 'content-type': 'application/json' } }),
+		);
+	});
+	try {
+		const answer = await runtime.sync(
+			new Request(sent.url, { method: 'POST', headers: sent.headers, body: sent.body }),
+			{},
+		);
+		expect(answer.status).toBe(200);
+		expect(asked).toEqual(['https://cms.example.org/wp-json/wpdoctor/v1/redirects']);
+	} finally {
+		settings.wordpressUrl = given;
+		delete variables.WPDOCTOR_WORDPRESS_URL;
+	}
 });
 
 test('the files Astro imports: the sync route takes every method, the middleware redirects', async () => {

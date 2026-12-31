@@ -305,8 +305,8 @@ describe('options', () => {
 
 	test.each([
 		[
-			'no wordpressUrl',
-			{},
+			'a wordpressUrl that isn’t one',
+			{ wordpressUrl: 'cms.example.com' },
 			'redirectSync() options: wordpressUrl: wordpressUrl is the address of the WordPress site, starting with https:// or http://, without a user name or password.',
 		],
 		[
@@ -328,6 +328,33 @@ describe('options', () => {
 		});
 		expect(code).not.toBe(0);
 		expect(output).toContain("with trailingSlash: 'always', Astro answers /_wpdoctor/redirect-sync only at");
+	});
+});
+
+describe('no options, as astro add writes it: the WordPress address from WPDOCTOR_WORDPRESS_URL', () => {
+	beforeAll(async () => {
+		await expectBuilt('no-options');
+	});
+
+	test('with the variable: the rules are pulled from there, and the site redirects', async () => {
+		const site = await serve('no-options', { WPDOCTOR_SECRET: SECRET, WPDOCTOR_WORDPRESS_URL: wordpress.url });
+		const synced = await notify(`${site}/_wpdoctor/redirect-sync`);
+		expect(synced.status).toBe(200);
+		expect(await synced.json()).toMatchObject({ version: wordpress.current?.version, count: RULES.length });
+		expect((await get(`${site}/old-page`)).headers.get('location')).toBe('/new-page');
+	});
+
+	test('without it: the site serves, nothing redirects, and the sync route says what to set', async () => {
+		const site = await serve('no-options', { WPDOCTOR_SECRET: SECRET, WPDOCTOR_WORDPRESS_URL: '' });
+		expect((await get(`${site}/`)).status).toBe(200);
+		expect((await get(`${site}/old-page`)).status).toBe(404);
+		const refused = await notify(`${site}/_wpdoctor/redirect-sync`);
+		expect(refused.status).toBe(502);
+		expect(await refused.json()).toEqual({
+			error: 'wordpress',
+			message:
+				"The rules couldn't be pulled from WordPress: This site has no WordPress address to pull the rules from: set the server environment variable WPDOCTOR_WORDPRESS_URL, or the integration's wordpressUrl option.",
+		});
 	});
 });
 

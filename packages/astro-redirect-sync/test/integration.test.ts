@@ -30,6 +30,14 @@ describe('options', () => {
 		});
 	});
 
+	test.each([
+		['no options at all, as astro add writes it', undefined],
+		['no wordpressUrl', {}],
+	])('%s: the address comes from WPDOCTOR_WORDPRESS_URL at runtime', (_name, options) => {
+		expect(resolveOptions(options)).toEqual({ ...resolveOptions(URL_OPTIONS), wordpressUrl: undefined });
+		expect(() => redirectSync()).not.toThrow();
+	});
+
 	test('every option, given', () => {
 		const options = {
 			wordpressUrl: 'http://localhost:8888/cms',
@@ -65,8 +73,6 @@ describe('options', () => {
 	);
 
 	test.each([
-		['no options at all', undefined, 'wordpressUrl: wordpressUrl is the address of the WordPress site'],
-		['no wordpressUrl', {}, 'wordpressUrl: wordpressUrl is the address of the WordPress site'],
 		[
 			'a wordpressUrl that isn’t a URL',
 			{ wordpressUrl: 'cms.example.com' },
@@ -133,7 +139,7 @@ describe('options', () => {
 	});
 
 	test('every problem is named at once', () => {
-		expect(() => resolveOptions({ syncPath: '/x/', checkInterval: -1 })).toThrow(
+		expect(() => resolveOptions({ wordpressUrl: 'x', syncPath: '/x/', checkInterval: -1 })).toThrow(
 			/^redirectSync\(\) options: wordpressUrl: .*; syncPath: .*; checkInterval: .*\.$/,
 		);
 	});
@@ -233,6 +239,20 @@ describe('astro:config:setup', () => {
 			optional: true,
 		});
 		expect(update.vite.ssr).toEqual({ noExternal: ['@wpdoctor/astro-redirect-sync', '@wpdoctor/astro-wp-core'] });
+		expect(update.env.schema).not.toHaveProperty('WPDOCTOR_WORDPRESS_URL');
+	});
+
+	test('without wordpressUrl: declares WPDOCTOR_WORDPRESS_URL as an optional server secret, read at runtime', async () => {
+		const { hooks, updates } = run({});
+		await hooks.setup();
+		const [update] = updates as [{ env: { schema: Record<string, unknown> } }];
+		expect(Object.keys(update.env.schema)).toEqual(['WPDOCTOR_SECRET', 'WPDOCTOR_WORDPRESS_URL']);
+		expect(update.env.schema.WPDOCTOR_WORDPRESS_URL).toEqual({
+			type: 'string',
+			context: 'server',
+			access: 'secret',
+			optional: true,
+		});
 	});
 
 	test('injects the sync route at syncPath, on demand, and the middleware before the site’s', async () => {
@@ -416,6 +436,12 @@ describe('the settings the runtime gets', () => {
 			{ path: '/_server-islands' },
 			{ path: '/_wpdoctor/redirect-sync' },
 		]);
+	});
+
+	test('without wordpressUrl: none in the bundle, so the runtime reads WPDOCTOR_WORDPRESS_URL', () => {
+		const settings = runtimeSettings(resolveOptions({}), config());
+		expect(settings.wordpressUrl).toBeUndefined();
+		expect(JSON.stringify(settings)).not.toContain('wordpressUrl');
 	});
 });
 
