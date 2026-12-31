@@ -4,11 +4,13 @@ import {
 	BODY,
 	ERRORS,
 	SYNC_PATH,
+	SYNC_PATH_MAX,
 	answerProblems,
 	notifyContract,
 	notifyExample,
 	notifyProblems,
 	notifyRequest,
+	syncPathProblem,
 } from '../lib/notify.mjs';
 import { payloadExample } from '../lib/payload.mjs';
 import { signingVectors } from '../lib/signing.mjs';
@@ -47,6 +49,51 @@ describe('notifyRequest', () => {
 		expect(request.headers['X-WPDoctor-Signature']).toBe(
 			'sha256=1b55244da11c8cea1d83b6509f763a7f1f9df29ed3f36cb0ce9ab5a0f4d64b77',
 		);
+	});
+
+	test("sends to a sync path of its own, after the frontend's path, as openssl computes it", () => {
+		// printf '%s' '1798761600.POST./shop/hooks/redirect-sync.{"event":"redirects.changed"}' \
+		//   | openssl dgst -sha256 -hmac 'contract-test-secret-0123456789abcdef' -hex
+		const request = notifyRequest('https://example.com/shop', undefined, undefined, '/hooks/redirect-sync');
+		expect(request.url).toBe('https://example.com/shop/hooks/redirect-sync');
+		expect(request.path).toBe('/shop/hooks/redirect-sync');
+		expect(request.headers['X-WPDoctor-Signature']).toBe(
+			'sha256=7b9016d36ad802b18d06f9de456458e34cb4f7ef2b6899941b8f8161031764dc',
+		);
+		expect(notifyRequest('https://www.example.com', undefined, undefined, '/sync').url).toBe(
+			'https://www.example.com/sync',
+		);
+	});
+});
+
+describe('syncPathProblem', () => {
+	test('none for the default and the valid examples', () => {
+		expect(syncPathProblem(SYNC_PATH)).toBeNull();
+		for (const { path } of notifyExample().syncPath.valid) {
+			expect(syncPathProblem(path)).toBeNull();
+		}
+	});
+
+	test('names what is wrong', () => {
+		expect(syncPathProblem(undefined)).toBe('is not a string');
+		expect(syncPathProblem(7)).toBe('is not a string');
+		expect(syncPathProblem('')).toBe('does not start with /');
+		expect(syncPathProblem('sync')).toBe('does not start with /');
+		expect(syncPathProblem('/')).toBe('ends with /');
+		expect(syncPathProblem('/sync/')).toBe('ends with /');
+		expect(syncPathProblem('/a//b')).toBe('has an empty segment');
+		expect(syncPathProblem('/a/./b')).toBe('has a . segment');
+		expect(syncPathProblem('/..')).toBe('has a .. segment');
+		expect(syncPathProblem('/a/b%2Fc')).toBe(
+			'has a segment with a character other than A-Z, a-z, 0-9, ".", "_", "~" and "-": b%2Fc',
+		);
+		expect(syncPathProblem(`/${'a'.repeat(SYNC_PATH_MAX)}`)).toBe(`is longer than ${SYNC_PATH_MAX} characters`);
+	});
+
+	test('every invalid example is invalid', () => {
+		for (const { path } of notifyExample().syncPath.invalid) {
+			expect(syncPathProblem(path)).not.toBeNull();
+		}
 	});
 });
 
@@ -150,13 +197,38 @@ describe('the example', () => {
 		const [first, second] = example.requests;
 		const tampered = { ...first, path: '/other' };
 		expect(notifyProblems({ ...example, requests: [tampered, second] })).toEqual([
-			'request "a frontend at the root of its host" is not the notify for https://www.example.com',
+			'request "a frontend at the root of its host" is not the notify for https://www.example.com at /_wpdoctor/redirect-sync',
 			'request "a frontend at the root of its host" is bad-signature, not valid',
 		]);
 		const unsigned = { ...second, headers: { 'Content-Type': 'application/json' } };
 		expect(notifyProblems({ ...example, requests: [first, unsigned] })).toEqual([
-			'request "a frontend below a path: the path is signed too" is not the notify for https://example.com/shop',
+			'request "a frontend below a path: the path is signed too" is not the notify for https://example.com/shop at /_wpdoctor/redirect-sync',
 			'request "a frontend below a path: the path is signed too" is malformed, not valid',
+		]);
+		const third = example.requests[2];
+		const moved = { ...third, syncPath: '/hooks/redirect-sync/' };
+		expect(notifyProblems({ ...example, requests: [moved] })).toEqual([
+			`request "${third.name}" has an invalid sync path`,
+			`request "${third.name}" is not the notify for https://example.com/shop at /hooks/redirect-sync/`,
+		]);
+	});
+
+	test('the sync path examples must be what they say', () => {
+		const example = notifyExample();
+		const { syncPath } = example;
+		expect(syncPath.default).toBe(SYNC_PATH);
+		expect(syncPath.max).toBe(SYNC_PATH_MAX);
+		expect(example.requests.map((request) => request.syncPath)).toEqual([SYNC_PATH, SYNC_PATH, '/hooks/redirect-sync']);
+		const wrong = {
+			default: '/sync',
+			max: 100,
+			valid: [...syncPath.valid, { path: '/a/', why: 'wrong' }],
+			invalid: [...syncPath.invalid, { path: '/a', why: 'wrong' }],
+		};
+		expect(notifyProblems({ ...example, syncPath: wrong })).toEqual([
+			'the default sync path "/sync" is not /_wpdoctor/redirect-sync, or its longest is not 200',
+			'valid sync path "/a/" (wrong) ends with /',
+			'invalid sync path "/a" (wrong) is valid',
 		]);
 	});
 
@@ -182,11 +254,17 @@ describe('the example', () => {
 	test('notify.json is the example, one request and one answer per line', () => {
 		const text = notifyContract();
 		expect(JSON.parse(text)).toEqual(notifyExample());
-		const { requests, answers } = notifyExample();
+		const { syncPath, requests, answers } = notifyExample();
 		const lines = text.split('\n');
-		for (const list of [requests, answers]) {
+		const lists = [
+			['      ', syncPath.valid],
+			['      ', syncPath.invalid],
+			['    ', requests],
+			['    ', answers],
+		];
+		for (const [indent, list] of lists) {
 			for (const entry of list) {
-				expect(lines).toContain(`    ${JSON.stringify(entry)}${entry === list.at(-1) ? '' : ','}`);
+				expect(lines).toContain(`${indent}${JSON.stringify(entry)}${entry === list.at(-1) ? '' : ','}`);
 			}
 		}
 		expect(text.endsWith('}\n')).toBe(true);
