@@ -33,3 +33,11 @@ export {
 	type WordPressErrorDetails,
 	type WordPressErrorKind,
 } from './client.js';
+export {
+	MAX_STORAGE_KEY_LENGTH,
+	assertStorageKey,
+	assertStoragePrefix,
+	isStorageKey,
+	type Storage,
+} from './storage/storage.js';
+export { memory } from './storage/memory.js';

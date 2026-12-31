@@ -105,6 +105,47 @@ whose `kind` says what kind of failure it was:
 A `signature` of `expired` or `future` means the secret is right and the two servers' clocks
 differ by more than 5 minutes.
 
+## Storage
+
+An integration keeps what it pulls from WordPress in a store that every instance of the site can
+read. Each adapter gives the same small interface, `Storage`:
+
+```ts
+interface Storage {
+  readonly name: string;
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string): Promise<void>;
+  delete(key: string): Promise<void>;
+  list(prefix: string): Promise<string[]>;
+}
+```
+
+- **Keys** are 1–200 characters of `A–Z a–z 0–9 : . _ -`, and case counts. An adapter refuses any
+  other key with a `TypeError` (`isStorageKey()` and `assertStorageKey()` check one).
+- **Values** are strings, kept exactly.
+- `get()` gives `null` for a key that isn't there. `set()` replaces; deleting a missing key is no
+  error.
+- `list(prefix)` gives every key that starts with the prefix, in no particular order; an empty
+  prefix gives them all.
+- A store may be eventually consistent between locations, as Workers KV is: write a value before
+  the key that points at it, and cope with a key that isn't there yet.
+
+### `memory()`
+
+```js
+import { memory } from '@wpdoctor/astro-wp-core';
+
+const storage = memory();
+```
+
+Keeps everything in this process, so nothing is shared with other processes or survives a
+restart. Right for a single Node server, where the notify reaches the one process there is. With
+several instances only the one that gets the notify learns of it: poll as well, or use a shared
+store.
+
+Adapters for Workers KV, Netlify Blobs and Redis follow. Each one passes the same contract tests
+(`packages/astro-wp-core/test/storage-contract.ts`).
+
 ## Licence
 
 GPL-3.0-or-later. Copyright (C) 2026 Dhanuka Gunarathna.
