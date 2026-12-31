@@ -76,3 +76,16 @@ test('the sync route checks the signature with WPDOCTOR_SECRET from getSecret()'
 	expect(answer.status).toBe(200);
 	expect(await answer.json()).toEqual(notify.answers.find((candidate) => candidate.name === 'unchanged')?.body);
 });
+
+test('the files Astro imports: the sync route takes every method, the middleware redirects', async () => {
+	const route = await import('../src/integration/sync-route.js');
+	expect(route.prerender).toBe(false);
+	const context = { request: new Request('https://www.example.com/_wpdoctor/redirect-sync'), locals: {} };
+	const answer = await route.ALL(context as unknown as APIContext);
+	expect(answer.status).toBe(405);
+
+	const { onRequest } = await import('../src/integration/middleware.js');
+	const page = { request: new Request('https://www.example.com/old-page'), isPrerendered: false, locals: {} };
+	const response = (await onRequest(page as unknown as APIContext, () => Promise.resolve(new Response()))) as Response;
+	expect(response.headers.get('location')).toBe('/new-page');
+});

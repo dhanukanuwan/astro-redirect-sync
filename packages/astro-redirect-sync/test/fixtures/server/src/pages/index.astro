@@ -1,0 +1,8 @@
+---
+import { isRedirected } from '@wpdoctor/astro-redirect-sync/runtime';
+
+const redirected = await isRedirected('/old-page', { locals: Astro.locals });
+---
+
+<p id="home">home</p>
+<p id="redirected">{String(redirected)}</p>

@@ -43,11 +43,12 @@ own feature works.
    - the package build, which typed linting and TypeScript read
    - ESLint and Prettier, then TypeScript
    - PHP_CodeSniffer with WPCS and PHPCompatibilityWP, then PHPStan, on the parity harness's PHP
-   - Vitest with its coverage thresholds
+   - Vitest with its coverage thresholds. It also builds the integration's fixture sites
+     (`packages/astro-redirect-sync/test/fixtures`) with the built packages, and serves them.
    - the contract check: `contract/` is up to date with the parity corpus and the signing vectors
    - the package build, `publint`, and Are the Types Wrong
-   - the package smoke test: the packed packages install into a minimal Astro 7 site, which builds
-     and answers a request
+   - the package smoke test: the packed packages install into a minimal Astro 7 site with the Node
+     adapter and the integration, which builds and answers a page, a redirect and the sync route
 2. **`pnpm check:full` passes.** It runs `pnpm check`, then, with Docker:
    - the storage adapters' contract suite against real services (`sh scripts/test-services.sh`):
      `redis()` with node-redis and ioredis against Redis, and with Upstash's REST client against

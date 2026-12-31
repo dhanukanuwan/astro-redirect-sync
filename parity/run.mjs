@@ -72,7 +72,7 @@ mkdirSync(outDir, { recursive: true });
 // A list left from an earlier failing run would be uploaded as this run's.
 rmSync(join(outDir, 'differences.json'), { force: true });
 
-const matcher = await import(new URL('packages/astro-redirect-sync/dist/index.js', root).href);
+const matcher = await import(new URL('packages/astro-redirect-sync/dist/matcher/index.js', root).href);
 
 const corpusFile = join(outDir, 'corpus.json');
 writeFileSync(corpusFile, JSON.stringify(corpus));

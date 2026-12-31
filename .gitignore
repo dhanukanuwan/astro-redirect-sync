@@ -1,5 +1,7 @@
 node_modules/
 dist/
+# Astro's generated types, in the test fixtures.
+.astro/
 coverage/
 vendor/
 *.zip

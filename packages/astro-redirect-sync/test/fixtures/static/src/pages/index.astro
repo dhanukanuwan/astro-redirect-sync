@@ -1,0 +1,8 @@
+---
+import { isRedirected, redirectFor } from '@wpdoctor/astro-redirect-sync/runtime';
+
+const old = await redirectFor('/old-page');
+---
+
+<p id="old">{old ? `${old.status} ${old.location}` : 'none'}</p>
+<p id="page">{String(await isRedirected('/page'))}</p>

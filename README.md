@@ -32,14 +32,14 @@ composer install    # PHP tools for the parity harness's PHP side
 pnpm build          # first: the packages import each other through their builds
 pnpm typecheck      # TypeScript, sources and tests
 pnpm lint           # ESLint and Prettier; `pnpm format` fixes formatting
-pnpm test           # Vitest, failing under 90% line or branch coverage
+pnpm test           # Vitest, failing under 90% line or branch coverage; builds the integration's fixture sites with the built packages
 pnpm test:services  # the storage adapters against Redis and Upstash's REST API: needs REDIS_URL, UPSTASH_URL, UPSTASH_TOKEN
 sh scripts/test-services.sh # starts both in Docker, runs pnpm test:services, removes them
 pnpm check:packages # publint and Are the Types Wrong on the packed packages
 pnpm lint:php       # WordPress Coding Standards and PHPCompatibilityWP (phpcs), on parity/php
 pnpm stan           # PHPStan, level 8, on parity/php
 pnpm wp-env start   # WordPress on http://localhost:8890 (admin / password), with Redirection
-pnpm smoke:packages # the packed packages in a minimal Astro 7 site (fixtures/astro-smoke)
+pnpm smoke:packages # the packed packages in a minimal Astro 7 site with the integration (fixtures/astro-smoke)
 pnpm parity         # Redirection's answers against the matcher's, in wp-env (parity/)
 pnpm contract:check # contract/ is up to date with the corpus, the signing reference and the payload and notify examples
 pnpm contract:update # rewrites contract/signing.json, contract/payload.json and contract/notify.json

@@ -34,6 +34,10 @@
       "types": "./dist/runtime/index.d.ts",
       "default": "./dist/runtime/index.js"
     },
+    "./matcher": {
+      "types": "./dist/matcher/index.d.ts",
+      "default": "./dist/matcher/index.js"
+    },
     "./storage/memory": {
       "types": "./dist/storage/entrypoints/memory.d.ts",
       "default": "./dist/storage/entrypoints/memory.js"
@@ -67,6 +71,7 @@
     "@wpdoctor/astro-wp-core": "workspace:^"
   },
   "devDependencies": {
+    "@astrojs/node": "^11.2.3",
     "astro": "^7.5.4"
   },
   "peerDependencies": {
