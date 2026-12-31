@@ -38,7 +38,7 @@ own feature works.
    - ESLint and Prettier, then TypeScript
    - PHP_CodeSniffer with WPCS and PHPCompatibilityWP, then PHPStan, on the parity harness's PHP
    - Vitest with its coverage thresholds
-   - the contract check: `contract/` is up to date with the parity corpus
+   - the contract check: `contract/` is up to date with the parity corpus and the signing vectors
    - the package build, `publint`, and Are the Types Wrong
    - the package smoke test: the packed packages install into a minimal Astro 7 site, which builds
      and answers a request

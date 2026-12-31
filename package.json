@@ -28,7 +28,8 @@
     "wp-env": "wp-env",
     "parity": "pnpm build && node parity/run.mjs",
     "parity:redirection": "node parity/use-redirection.mjs",
-    "contract:check": "node parity/contract.mjs"
+    "contract:check": "node parity/contract.mjs",
+    "contract:update": "node parity/contract.mjs --update"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.6",
