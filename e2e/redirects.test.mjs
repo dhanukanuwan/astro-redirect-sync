@@ -6,11 +6,16 @@
 // answer, not after a checkInterval or pollInterval: those are for instances no notify reaches.
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import { SITES, WORDPRESS_URL } from './sites.mjs';
+import { SECRET, SITES, WORDPRESS_URL } from './sites.mjs';
 
 const FOLLOW_WITHIN = 5_000;
+/** The examples' checkInterval, the default: seconds between an instance's checks of the store. */
+const CHECK_INTERVAL = 30_000;
+/** The store's keys (packages/astro-redirect-sync/src/runtime/store.ts). */
+const VERSION_KEY = 'redirect-sync:version';
+const RULES_PREFIX = 'redirect-sync:rules:';
 
 const site = SITES[process.env.E2E_SITE ?? ''];
 const password = process.env.E2E_APP_PASSWORD ?? '';
@@ -80,26 +85,71 @@ async function answer(path) {
 
 /**
  * Asks the site for a path until it answers as expected, and gives how long that took. Fails with
- * the last answer after FOLLOW_WITHIN.
+ * the last answer after `within` milliseconds.
  */
-async function follows(path, expected) {
+async function follows(path, expected, within = FOLLOW_WITHIN) {
 	const started = Date.now();
 	let last;
-	while (Date.now() - started < FOLLOW_WITHIN) {
+	while (Date.now() - started < within) {
 		last = await answer(path);
 		if (last.status === expected.status && (expected.location === undefined || last.location === expected.location)) {
 			return Date.now() - started;
 		}
 		await new Promise((resolve) => setTimeout(resolve, 100));
 	}
-	expect(last, `${path} after ${String(FOLLOW_WITHIN)} ms`).toEqual({ location: null, ...expected });
-	return FOLLOW_WITHIN;
+	expect(last, `${path} after ${String(within)} ms`).toEqual({ location: null, ...expected });
+	return within;
 }
 
 /** The plugin's record of its last notify to the site. */
 function status() {
 	const rows = JSON.parse(wp('wpdoctor', 'redirects', 'status', '--format=json'));
 	return rows.find((row) => row.frontend === site.frontend);
+}
+
+/** The site's Workers KV namespace, through Miniflare's Local Explorer, which answers on loopback. */
+const kv = {
+	async namespace() {
+		const response = await fetch(`${site.local}/cdn-cgi/local/explorer/api/storage/kv/namespaces`);
+		const { result } = await response.json();
+		const found = result.find((namespace) => namespace.title === site.kv);
+		if (found === undefined) {
+			throw new Error(`The preview has no KV namespace bound as ${site.kv}`);
+		}
+		return `${site.local}/cdn-cgi/local/explorer/api/storage/kv/namespaces/${encodeURIComponent(found.id)}`;
+	},
+	async get(namespace, key) {
+		const response = await fetch(`${namespace}/values/${encodeURIComponent(key)}`);
+		return response.status === 404 ? null : response.text();
+	},
+	async put(namespace, key, value) {
+		const response = await fetch(`${namespace}/values/${encodeURIComponent(key)}`, {
+			method: 'PUT',
+			headers: { 'content-type': 'application/octet-stream' },
+			body: value,
+		});
+		if (!response.ok) {
+			throw new Error(`KV ${key}: ${String(response.status)} ${await response.text()}`);
+		}
+	},
+};
+
+/** WordPress's rules, from its rules endpoint, signed as the site signs its request. */
+async function wordpressRules() {
+	const { sign } = await import(pathToFileURL(join(root, 'packages/astro-wp-core/dist/index.js')).href);
+	const path = '/wp-json/wpdoctor/v1/redirects';
+	const response = await fetch(`${WORDPRESS_URL}${path}`, {
+		headers: await sign(SECRET, { method: 'GET', path, body: '' }),
+	});
+	const text = await response.text();
+	if (!response.ok) {
+		throw new Error(`GET ${path}: ${String(response.status)} ${text}`);
+	}
+	return { text, version: JSON.parse(text).version };
+}
+
+function sleep(milliseconds) {
+	return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
 describe(`${site.dir} with WordPress`, () => {
@@ -143,6 +193,46 @@ describe(`${site.dir} with WordPress`, () => {
 		expect(response.status).toBe(200);
 		expect(await response.json()).toEqual({ ok: true });
 	});
+
+	// Another location synced: its isolate wrote the rules, then the version key, and this one, on
+	// its own KV edge, sees the version key before the rules have reached it. Only for a site with
+	// Workers KV, defined only there so no run skips it.
+	if (site.kv !== undefined) {
+		test(
+			'Workers KV: the version key seen before its rules: the rules in use are kept until they arrive',
+			{ timeout: 3 * CHECK_INTERVAL },
+			async () => {
+				const namespace = await kv.namespace();
+				const before = await kv.get(namespace, VERSION_KEY);
+				expect(before).not.toBeNull();
+
+				// A change that no notify reaches this site with.
+				wp('option', 'update', 'wpdoctor_frontends', '[]', '--format=json');
+				try {
+					await create('/later/', '/arrived/');
+					const { text, version } = await wordpressRules();
+					expect(version).not.toBe(before);
+					await kv.put(namespace, VERSION_KEY, version);
+
+					// Longer than checkInterval: the site checks the store at least once, finds no
+					// rules for that version, and keeps answering with the rules it has.
+					const until = Date.now() + CHECK_INTERVAL + 5_000;
+					while (Date.now() < until) {
+						expect(await answer('/later/')).toEqual({ status: 404, location: null });
+						expect(await answer('/contact/')).toEqual({ status: 301, location: '/elsewhere/' });
+						await sleep(1_000);
+					}
+
+					await kv.put(namespace, `${RULES_PREFIX}${version}`, text);
+					const took = await follows('/later/', { status: 301, location: '/arrived/' }, CHECK_INTERVAL + 5_000);
+					console.log(`  the rules arrived: used ${String(took)} ms later`);
+					expect(await answer('/contact/')).toEqual({ status: 301, location: '/elsewhere/' });
+				} finally {
+					wp('option', 'update', 'wpdoctor_frontends', JSON.stringify([site.frontend]), '--format=json');
+				}
+			},
+		);
+	}
 
 	test('WordPress logged nothing: no error, warning, notice or deprecation', () => {
 		const log = wp(

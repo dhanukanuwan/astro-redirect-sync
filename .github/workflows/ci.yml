@@ -195,7 +195,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        site: [node]
+        site: [node, cloudflare]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6

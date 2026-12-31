@@ -51,6 +51,7 @@ if [ "$FULL" = yes ]; then
 	run 'Start wp-env' $PNPM wp-env start
 	run 'Parity harness' $PNPM parity
 	run 'e2e: examples/astro-node with WordPress (wp-env)' $PNPM e2e node
+	run 'e2e: examples/astro-cloudflare with WordPress (wp-env, workerd)' $PNPM e2e cloudflare
 fi
 
 printf '\ncheck: OK\n'

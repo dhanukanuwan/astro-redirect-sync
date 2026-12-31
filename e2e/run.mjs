@@ -3,6 +3,8 @@
 // the plugin notifies the site, and the suite checks what the site answers.
 //
 //   pnpm e2e node         examples/astro-node, the Node adapter and memory()
+//   pnpm e2e cloudflare   examples/astro-cloudflare, in workerd through `astro preview`, and
+//                         Workers KV (cloudflareKV())
 //
 // It runs, in order:
 //   1. Gets the plugin into e2e/.plugin, unless it is there already (scripts/e2e-plugin.sh; set
@@ -12,7 +14,7 @@
 //      Then Redirection's tables, the example as the plugin's only frontend, and an application
 //      password for the suite's REST requests. WordPress reaches the site through
 //      e2e/wordpress/frontends.php.
-//   4. Serves the example site, with the secret WordPress has.
+//   4. Serves the example site, with the secret WordPress has, and an empty store.
 //   5. Runs the suite (e2e/*.test.mjs, vitest.e2e.config.ts) against both, then stops the site.
 //
 // wp-env keeps running afterwards. Stop it with: pnpm wp-env --config=.wp-env.e2e.json stop
@@ -27,8 +29,6 @@ import { SITES, WORDPRESS_URL } from './sites.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const wpEnv = join(root, 'node_modules/.bin/wp-env');
 const PLUGIN = 'e2e/.plugin/wpdoctor-astro-headless-bridge/wpdoctor-astro-headless-bridge.php';
-// The secret .wp-env.e2e.json gives WordPress as WPDOCTOR_SECRET. Test data, never used elsewhere.
-const SECRET = 'e2e-secret-not-for-production-0123456789abcdef0123456789abcdef';
 // On Linux the containers reach the machine through Docker's bridge, so the site must listen
 // there too. Docker Desktop forwards host.docker.internal to the machine's loopback.
 const HOST = process.platform === 'linux' ? '0.0.0.0' : '127.0.0.1';
@@ -90,9 +90,10 @@ console.log(
 console.log(`  frontend: ${site.frontend}`);
 
 step(`Serve ${site.dir}`);
+site.prepare?.(join(root, site.dir));
 const server = spawn(site.serve.command, site.serve.args(HOST), {
 	cwd: join(root, site.dir),
-	env: { ...process.env, ...site.serve.env(HOST), WPDOCTOR_SECRET: SECRET, ASTRO_TELEMETRY_DISABLED: '1' },
+	env: { ...process.env, ...site.serve.env(HOST), ASTRO_TELEMETRY_DISABLED: '1' },
 	stdio: ['ignore', 'pipe', 'pipe'],
 });
 let serverOutput = '';

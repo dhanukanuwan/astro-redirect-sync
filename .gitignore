@@ -13,3 +13,5 @@ vendor/
 *.log
 parity/out/
 e2e/.plugin/
+.dev.vars*
+.cloudflare/

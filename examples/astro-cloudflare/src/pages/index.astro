@@ -1,0 +1,30 @@
+---
+import { isRedirected } from '@wpdoctor/astro-redirect-sync/runtime';
+
+// Prerendered pages are left alone by the middleware: a page that links to paths WordPress
+// redirects can ask the rules while it is built, or, like this one, on demand.
+export const prerender = false;
+
+const links = ['/about/', '/contact/'];
+const redirected = await Promise.all(links.map((link) => isRedirected(link, { locals: Astro.locals })));
+---
+
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Redirect sync on Cloudflare</title>
+	</head>
+	<body>
+		<h1>Redirect sync on Cloudflare</h1>
+		<ul>
+			{
+				links.map((link, index) => (
+					<li>
+						<a href={link}>{link}</a>
+						{redirected[index] ? ' (redirected)' : ''}
+					</li>
+				))
+			}
+		</ul>
+	</body>
+</html>

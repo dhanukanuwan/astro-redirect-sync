@@ -42,6 +42,7 @@ pnpm wp-env start   # WordPress on http://localhost:8890 (admin / password), wit
 pnpm smoke:packages # the packed packages in a minimal Astro 7 site with the integration (fixtures/astro-smoke)
 pnpm parity         # Redirection's answers against the matcher's, in wp-env (parity/)
 pnpm e2e node       # the e2e suite: examples/astro-node against WordPress with the plugin, in wp-env (e2e/)
+pnpm e2e cloudflare # the same with examples/astro-cloudflare, in workerd through astro preview
 pnpm e2e:plugin     # gets the WordPress plugin for the e2e suite again (pnpm e2e gets it once)
 pnpm contract:check # contract/ is up to date with the corpus, the signing reference and the payload and notify examples
 pnpm contract:update # rewrites contract/signing.json, contract/payload.json and contract/notify.json
@@ -105,13 +106,16 @@ removed when it is done. A file with the wrong shape is refused before anything 
 `pnpm e2e <site>` runs an example site in `examples/` against a real WordPress with Redirection and
 the WPDoctor plugin (`e2e/run.mjs`). It changes rules through Redirection's REST API, as its admin
 screen does, and checks that the site follows: a rule created, edited and deleted, a rule for a path
-the site excludes, and the plugin's record of each sync. The site must follow within 5 seconds of
+the site excludes, and the plugin's record of each sync. With Workers KV it also checks an isolate
+that sees the new version key before its rules: it keeps the rules it has until they arrive. The
+suite writes to KV through Miniflare's Local Explorer for that. The site must follow within 5 seconds of
 WordPress's answer, since the notify is sent at the end of that request. WordPress must log
 nothing.
 
-| Site   | Example                                      | Store      |
-| ------ | -------------------------------------------- | ---------- |
-| `node` | [`examples/astro-node`](examples/astro-node) | `memory()` |
+| Site         | Example                                                  | Store            |
+| ------------ | -------------------------------------------------------- | ---------------- |
+| `node`       | [`examples/astro-node`](examples/astro-node)             | `memory()`       |
+| `cloudflare` | [`examples/astro-cloudflare`](examples/astro-cloudflare) | `cloudflareKV()` |
 
 The suite's WordPress is a wp-env of its own (`.wp-env.e2e.json`, http://localhost:8892), so it can
 run next to parity's. Each run resets its database. The plugin comes from its repository
@@ -121,7 +125,8 @@ build. `E2E_PLUGIN_ZIP=<zip>` or `E2E_PLUGIN_SOURCE=<checkout>` uses another, su
 the plugin. In CI the `CROSS_REPO_READ_TOKEN` secret gives the access while the repositories are
 private.
 
-WordPress reaches the example site at a `*.localhost` address (`http://node.localhost:4321`), since
+WordPress reaches the example site at a `*.localhost` address (`http://node.localhost:4321`,
+`http://cloudflare.localhost:4322`), since
 the plugin sends plain http only to local hosts. Inside Docker such a host is the container itself,
 so the suite's mu-plugin (`e2e/wordpress/frontends.php`) sends those requests to the machine that
 runs Docker.
