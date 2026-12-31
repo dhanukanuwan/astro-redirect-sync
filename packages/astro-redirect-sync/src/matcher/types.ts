@@ -19,7 +19,7 @@ export interface RedirectRule {
 	key: string;
 	/** Where the rule redirects to, before any regex replacement. */
 	target: string;
-	/** HTTP status: 301, 302, 303, 304, 307 or 308. */
+	/** HTTP status, 300–399. Redirection offers 301, 302, 303, 304, 307 and 308. */
 	status: number;
 	regex: boolean;
 	ignoreCase: boolean;
