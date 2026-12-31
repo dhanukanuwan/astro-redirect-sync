@@ -5,6 +5,8 @@ site, kept in sync within about a minute of every change. Published by
 [WPDoctor](https://wpdoctor.se/). It works with the WordPress plugin
 [WPDoctor Astro Headless Bridge](https://github.com/dhanukanuwan/wpdoctor-astro-headless-bridge).
 
+It needs Astro 7 and Node 22.23.4 or later, Astro 7's own minimum; it is tested on Node 22, 24 and 26.
+
 **Status:** in development. Nothing is released yet. The integration itself is still being built;
 this README grows with it. The matcher and the `storage` option's values are here now.
 

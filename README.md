@@ -22,7 +22,7 @@ Documentation: [wpdoctor.se](https://wpdoctor.se/).
 
 ## Development
 
-You need Node 24 (`nvm use`), pnpm (`corepack enable`, or `npx pnpm@12`), PHP 8.3 or later with
+The packages run on Node 22.23.4 or later (Astro 7's minimum), and CI tests them on Node 22, 24 and 26. To work on them you need Node 24 (`nvm use`), pnpm (`corepack enable`, or `npx pnpm@12`), PHP 8.3 or later with
 Composer, and Docker for the local WordPress that the parity harness runs in and the Redis that the
 storage adapters are tested against.
 

@@ -4,7 +4,8 @@ The shared core of [WPDoctor](https://wpdoctor.se/)'s Astro integrations for hea
 such as [`@wpdoctor/astro-redirect-sync`](../astro-redirect-sync). They depend on it, so you
 rarely install it yourself.
 
-It uses only web APIs (Web Crypto, `fetch`), so it runs on Node, Cloudflare Workers and Deno.
+It uses only web APIs (Web Crypto, `fetch`), so it runs on Node 22.23.4 or later (tested on 22, 24
+and 26), Cloudflare Workers and Deno.
 
 **Status:** in development. Nothing is released yet.
 

@@ -10,7 +10,7 @@ pull request in each repository.
 
 ## Setup
 
-You need Node 24 (`nvm use`), pnpm (`corepack enable`), PHP 8.3 or later with Composer, and Docker
+You need Node 24 (`nvm use`; the packages themselves run on Node 22.23.4 or later), pnpm (`corepack enable`), PHP 8.3 or later with Composer, and Docker
 for the local WordPress that the parity harness runs in, and for the Redis the storage adapters are
 tested against.
 
@@ -54,7 +54,7 @@ own feature works.
      serverless-redis-http. The containers are removed afterwards.
    - the parity harness in wp-env: **0 differences** between Redirection and the TypeScript
      matcher, and `contract/rules.json` equal to what Redirection resolved.
-3. **CI is green** on the pull request. CI runs the tests on Node 22, 24 and 26, and the storage
+3. **CI is green** on the pull request. CI runs the tests and the package smoke test on Node 22, 24 and 26, and the storage
    suite against Redis and serverless-redis-http service containers.
 4. **Tests cover the change.** Every new behavior has a test. No skipped or focused tests, and no
    PHPStan baseline. A `phpcs:ignore`, `@ts-expect-error` or `eslint-disable` carries a comment

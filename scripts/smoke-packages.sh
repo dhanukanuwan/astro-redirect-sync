@@ -41,7 +41,7 @@ step() {
 	printf '\n== %s\n' "$1"
 }
 
-step 'Build and pack'
+step "Build and pack, on Node $(node --version)"
 $PNPM build >"$TMP/build-packages.log" 2>&1 || {
 	cat "$TMP/build-packages.log" >&2
 	fail 'the package build failed'
