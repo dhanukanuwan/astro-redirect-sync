@@ -410,6 +410,7 @@ describe('other refusals', () => {
 describe('timeouts and retries', () => {
 	test('a request that never answers times out, and is tried once more', async () => {
 		const { fetch, sent } = fakeFetch(hang);
+		const started = Date.now();
 		const error = await failure(settle(client(fetch).get(ROUTE, { schema: 1 })));
 		expect(error).toMatchObject({ kind: 'timeout', attempts: 2, status: undefined });
 		expect(error.message).toBe(
@@ -417,8 +418,9 @@ describe('timeouts and retries', () => {
 		);
 		expect(error.cause).toBeInstanceOf(DOMException);
 		expect(sent).toHaveLength(2);
-		const [first, second] = sent;
-		expect((second?.at ?? 0) - (first?.at ?? 0)).toBeGreaterThanOrEqual(6000 + 500);
+		// From before the first attempt: its timeout starts before the request is signed, and fake
+		// time moves on while Web Crypto signs, so the first request's own time can be late.
+		expect((sent[1]?.at ?? 0) - started).toBeGreaterThanOrEqual(6000 + 500);
 	});
 
 	test('the timeout covers the body: a body that never ends times out, and the retry succeeds', async () => {
@@ -435,9 +437,9 @@ describe('timeouts and retries', () => {
 		);
 		expect(error.message).toContain('within 1 s');
 		const [first, second] = sent;
-		const gap = (second?.at ?? 0) - (first?.at ?? 0);
-		expect(gap).toBeGreaterThanOrEqual(3000);
-		expect(gap).toBeLessThan(3200);
+		// The lower bound from before the first attempt, as in the test above.
+		expect((second?.at ?? 0) - started).toBeGreaterThanOrEqual(1000 + 2000);
+		expect((second?.at ?? 0) - (first?.at ?? 0)).toBeLessThan(3200);
 		expect(Date.now() - started).toBeLessThan(4400);
 	});
 
