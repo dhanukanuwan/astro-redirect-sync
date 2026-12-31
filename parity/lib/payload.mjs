@@ -123,6 +123,15 @@ const ITEMS = [
 		regex: 1,
 		action_data: '',
 	}),
+	// A pattern PCRE accepts and JavaScript can't compile (a possessive quantifier): served like
+	// any rule, and reported back by the frontend as uncompilable (see notify.mjs).
+	item(13, 11, {
+		url: '^/feed/.*+$',
+		match_url: 'regex',
+		match_data: source({ flag_query: 'exact', flag_case: false, flag_trailing: false, flag_regex: true }),
+		regex: 1,
+		action_data: '/rss',
+	}),
 ];
 
 /** The rules the plugin serves for ITEMS, in Redirection's order. */
@@ -202,6 +211,17 @@ const RULES = [
 		regex: true,
 		ignoreCase: true,
 		ignoreTrailing: true,
+		query: 'exact',
+	},
+	{
+		id: 13,
+		source: '^/feed/.*+$',
+		key: 'regex',
+		target: '/rss',
+		status: 301,
+		regex: true,
+		ignoreCase: false,
+		ignoreTrailing: false,
 		query: 'exact',
 	},
 ];

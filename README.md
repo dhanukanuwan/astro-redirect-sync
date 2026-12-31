@@ -38,8 +38,8 @@ pnpm stan           # PHPStan, level 8, on parity/php
 pnpm wp-env start   # WordPress on http://localhost:8890 (admin / password), with Redirection
 pnpm smoke:packages # the packed packages in a minimal Astro 7 site (fixtures/astro-smoke)
 pnpm parity         # Redirection's answers against the matcher's, in wp-env (parity/)
-pnpm contract:check # contract/ is up to date with the corpus, the signing reference and the payload example
-pnpm contract:update # rewrites contract/signing.json and contract/payload.json
+pnpm contract:check # contract/ is up to date with the corpus, the signing reference and the payload and notify examples
+pnpm contract:update # rewrites contract/signing.json, contract/payload.json and contract/notify.json
 pnpm check          # everything above that needs no Docker, in order
 pnpm check:full     # pnpm check, then wp-env: parity
 ```
@@ -99,14 +99,15 @@ removed when it is done. A file with the wrong shape is refused before anything 
 
 `contract/` holds the test data the WordPress plugin is held to: the parity corpus
 (`corpus.json`), the rules Redirection resolves from it on the pinned release (`rules.json`), and
-the request signature's test vectors (`signing.json`), and an example of the rules endpoint's
-answer with the Redirection rows it comes from (`payload.json`).
+the request signature's test vectors (`signing.json`), an example of the rules endpoint's
+answer with the Redirection rows it comes from (`payload.json`), and an example of the plugin's
+notify with each answer a frontend can give (`notify.json`).
 The plugin repository keeps a copy and fails its CI when the copy differs from `main` here.
 `pnpm contract:check` checks the files without WordPress, and `pnpm parity` checks `rules.json`
 against Redirection whenever it runs the built-in corpus on the pinned release. After changing the
 corpus or the pin, rewrite them with `pnpm parity --update-contract`. The signing vectors are built
-by `parity/lib/signing.mjs` and the payload example by `parity/lib/payload.mjs`; after changing
-either, run `pnpm contract:update`. See
+by `parity/lib/signing.mjs`, and the examples by `parity/lib/payload.mjs` and
+`parity/lib/notify.mjs`; after changing any of them, run `pnpm contract:update`. See
 [contract/README.md](contract/README.md).
 
 ### Leak check
