@@ -39,7 +39,9 @@ describe('the key rules', () => {
 	test('assertStorageKey says what a key may be', () => {
 		expect(() => {
 			assertStorageKey('rules/1');
-		}).toThrow('A storage key is 1–200 characters of A–Z, a–z, 0–9, ":", ".", "_" and "-": "rules/1"');
+		}).toThrow(
+			'A storage key is 1–200 characters of A–Z, a–z, 0–9, ":", ".", "_" and "-", and not "." or "..": "rules/1"',
+		);
 	});
 
 	test('assertStorageKey refuses what is not a string', () => {
@@ -48,12 +50,27 @@ describe('the key rules', () => {
 		}).toThrow(TypeError);
 	});
 
-	test('assertStoragePrefix allows an empty prefix', () => {
-		expect(() => {
-			assertStoragePrefix('');
-		}).not.toThrow();
+	test('isStorageKey refuses . and .., not keys with dots', () => {
+		expect(isStorageKey('.')).toBe(false);
+		expect(isStorageKey('..')).toBe(false);
+		expect(isStorageKey('...')).toBe(true);
+		expect(isStorageKey('.a')).toBe(true);
+	});
+
+	test('assertStoragePrefix allows an empty prefix, and . and ..', () => {
+		for (const prefix of ['', '.', '..']) {
+			expect(() => {
+				assertStoragePrefix(prefix);
+			}).not.toThrow();
+		}
+	});
+
+	test('assertStoragePrefix says what a prefix may be', () => {
 		expect(() => {
 			assertStoragePrefix('a b');
+		}).toThrow('A storage prefix is up to 200 characters of A–Z, a–z, 0–9, ":", ".", "_" and "-": "a b"');
+		expect(() => {
+			assertStoragePrefix(42 as unknown as string);
 		}).toThrow(TypeError);
 	});
 });

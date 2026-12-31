@@ -120,8 +120,9 @@ interface Storage {
 }
 ```
 
-- **Keys** are 1–200 characters of `A–Z a–z 0–9 : . _ -`, and case counts. An adapter refuses any
-  other key with a `TypeError` (`isStorageKey()` and `assertStorageKey()` check one).
+- **Keys** are 1–200 characters of `A–Z a–z 0–9 : . _ -`, other than `.` and `..`, and case counts.
+  An adapter refuses any other key with a `TypeError` (`isStorageKey()` and `assertStorageKey()`
+  check one).
 - **Values** are strings, kept exactly.
 - `get()` gives `null` for a key that isn't there. `set()` replaces; deleting a missing key is no
   error.
@@ -143,8 +144,56 @@ restart. Right for a single Node server, where the notify reaches the one proces
 several instances only the one that gets the notify learns of it: poll as well, or use a shared
 store.
 
-Adapters for Workers KV, Netlify Blobs and Redis follow. Each one passes the same contract tests
-(`packages/astro-wp-core/test/storage-contract.ts`).
+### `cloudflareKV(namespace)`
+
+```js
+import { env } from 'cloudflare:workers';
+import { cloudflareKV } from '@wpdoctor/astro-wp-core';
+
+const storage = cloudflareKV(env.REDIRECTS);
+```
+
+Keeps the store in a Workers KV namespace, which every location of the Worker shares. It takes the
+binding itself, so this package never imports `cloudflare:workers` and still builds for Node. An
+integration's own `cloudflareKV({ binding })` option looks the binding up for you. A missing
+binding (`undefined`) is refused with a `TypeError`.
+
+KV's limits apply:
+
+- A write takes up to 60 seconds to reach other locations.
+- One write per second to the same key.
+- `list()` reads every page, at 1,000 keys a page.
+
+### `redis(client)`
+
+```js
+import { createClient } from 'redis';
+import { redis } from '@wpdoctor/astro-wp-core';
+
+const client = createClient({ url: process.env.REDIS_URL });
+await client.connect();
+const storage = redis(client);
+```
+
+Keeps the store in Redis, which every instance of the site shares. It takes a client you've made,
+from any of three libraries, and imports none of them:
+
+| Library          | Client                                                       |
+| ---------------- | ------------------------------------------------------------ |
+| `redis` (4+)     | `createClient({ url })`, connected                           |
+| `ioredis`        | `new Redis(url)`                                             |
+| `@upstash/redis` | `new Redis({ url, token, automaticDeserialization: false })` |
+
+- **Upstash** works over HTTP, so it runs on Workers and edge functions too. Without
+  `automaticDeserialization: false`, Upstash reads a stored `'42'` back as the number 42, so the
+  adapter refuses such a client with a `TypeError`.
+- **A `keyPrefix`** on a node-redis or ioredis client is kept, so several sites can share one
+  database: each lists only its own keys.
+- **One Redis server**, not a cluster: `list()` uses `SCAN`, which sees one node's keys.
+
+The Netlify Blobs adapter follows. Each adapter passes the same contract tests
+(`packages/astro-wp-core/test/storage-contract.ts`). `redis()` also runs them against a real Redis,
+and against Upstash's REST API through serverless-redis-http.
 
 ## Licence
 

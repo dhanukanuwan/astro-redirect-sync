@@ -80,6 +80,40 @@ jobs:
       - name: Tests with coverage
         run: pnpm test
 
+  storage:
+    name: storage (Redis, Upstash REST)
+    runs-on: ubuntu-latest
+    # The images and token match scripts/test-services.sh, which does the same locally.
+    services:
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 2s --health-retries 15
+      srh:
+        image: hiett/serverless-redis-http:0.0.10
+        ports:
+          - 8079:80
+        env:
+          SRH_MODE: env
+          SRH_TOKEN: storage-services-token
+          SRH_CONNECTION_STRING: redis://redis:6379
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Storage adapters against Redis and Upstash's REST API
+        run: pnpm test:services
+        env:
+          REDIS_URL: redis://127.0.0.1:6379
+          UPSTASH_URL: http://127.0.0.1:8079
+          UPSTASH_TOKEN: storage-services-token
+
   php:
     # The PHP side of the parity harness, which runs inside WordPress with Redirection.
     runs-on: ubuntu-latest
