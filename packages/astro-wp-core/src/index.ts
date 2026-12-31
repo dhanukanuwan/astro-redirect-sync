@@ -42,6 +42,7 @@ export {
 } from './storage/storage.js';
 export { memory } from './storage/memory.js';
 export { cloudflareKV, type KVListPage, type KVNamespaceLike } from './storage/cloudflare-kv.js';
+export { netlifyBlobs, type NetlifyBlobsStoreLike } from './storage/netlify-blobs.js';
 export {
 	redis,
 	type IORedisClientLike,

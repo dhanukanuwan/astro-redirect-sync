@@ -191,9 +191,26 @@ from any of three libraries, and imports none of them:
   database: each lists only its own keys.
 - **One Redis server**, not a cluster: `list()` uses `SCAN`, which sees one node's keys.
 
-The Netlify Blobs adapter follows. Each adapter passes the same contract tests
-(`packages/astro-wp-core/test/storage-contract.ts`). `redis()` also runs them against a real Redis,
-and against Upstash's REST API through serverless-redis-http.
+### `netlifyBlobs(store)`
+
+```js
+import { getStore } from '@netlify/blobs';
+import { netlifyBlobs } from '@wpdoctor/astro-wp-core';
+
+const storage = netlifyBlobs(getStore({ name: 'wpdoctor-redirect-sync', consistency: 'strong' }));
+```
+
+Keeps the store in Netlify Blobs, which every function and edge function of the site shares. It
+takes a store from `getStore()`, and imports nothing from `@netlify/blobs`.
+
+- **Every read is strongly consistent**, whatever the store was made with, so an instance never
+  acts on a version older than the last write. Netlify's functions and edge functions have what a
+  strong read needs.
+- `list()` reads every page.
+
+Each adapter passes the same contract tests (`packages/astro-wp-core/test/storage-contract.ts`).
+`redis()` also runs them against a real Redis, and against Upstash's REST API through
+serverless-redis-http; `netlifyBlobs()` against Netlify Blobs' local sandbox.
 
 ## Licence
 

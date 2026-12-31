@@ -52,12 +52,18 @@ function sorted(keys: string[]): string[] {
 export interface ContractOptions {
 	/** Instances of a site share the store, so the twin's writes must show. Default: false. */
 	shared?: boolean;
+	/**
+	 * Whether the store under test keeps `a` and `A` apart. Default: true, and every adapter must,
+	 * because every store it is made for does. Only a local stand-in that keeps each key in a file
+	 * on a case-insensitive disk (macOS, Windows) may pass false, and only after checking the disk.
+	 */
+	caseSensitive?: boolean;
 }
 
 export function storageContract(
 	name: string,
 	setup: () => StorageUnderTest | Promise<StorageUnderTest>,
-	{ shared = false }: ContractOptions = {},
+	{ shared = false, caseSensitive = true }: ContractOptions = {},
 ): void {
 	describe(`${name} keeps the storage contract`, () => {
 		let current: StorageUnderTest;
@@ -114,15 +120,24 @@ export function storageContract(
 				expect(await storage.get('rules:large')).toBe(value);
 			});
 
-			test('keys are compared exactly: case counts, and one is not another with more', async () => {
-				await storage.set('rules:a', 'lower');
-				await storage.set('rules:A', 'upper');
+			test('keys are compared exactly: one is not another with more', async () => {
+				await storage.set('rules:a', 'short');
 				await storage.set('rules:a1', 'longer');
-				expect(await storage.get('rules:a')).toBe('lower');
-				expect(await storage.get('rules:A')).toBe('upper');
+				expect(await storage.get('rules:a')).toBe('short');
 				expect(await storage.get('rules:a1')).toBe('longer');
-				expect(await storage.get('RULES:a')).toBeNull();
+				expect(await storage.get('rules:')).toBeNull();
 			});
+
+			if (caseSensitive) {
+				test('keys are compared exactly: case counts', async () => {
+					await storage.set('rules:a', 'lower');
+					await storage.set('rules:A', 'upper');
+					expect(await storage.get('rules:a')).toBe('lower');
+					expect(await storage.get('rules:A')).toBe('upper');
+					expect(await storage.get('RULES:a')).toBeNull();
+					expect(sorted(await storage.list('rules:'))).toEqual(['rules:A', 'rules:a']);
+				});
+			}
 
 			test('every character keys may have', async () => {
 				const key = 'AZaz09:._-';
