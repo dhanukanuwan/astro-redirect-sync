@@ -95,10 +95,12 @@ describe('signingVectors', () => {
 		'empty timestamp': 'malformed',
 		'timestamp with a fraction': 'malformed',
 		'negative timestamp': 'malformed',
+		'timestamp with a trailing newline': 'malformed',
 		'timestamp in milliseconds is not malformed, but far in the future': 'future',
 		'signature without its sha256= prefix': 'malformed',
 		'signature in uppercase hex': 'malformed',
 		'signature one character short': 'malformed',
+		'signature with a trailing newline': 'malformed',
 		'another algorithm named': 'malformed',
 	};
 

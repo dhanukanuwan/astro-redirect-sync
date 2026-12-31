@@ -163,6 +163,7 @@ const VERIFY_CASES = [
 	{ name: 'empty timestamp', sign: {}, send: { timestamp: '' } },
 	{ name: 'timestamp with a fraction', sign: { timestamp: `${NOW}.5` }, send: {} },
 	{ name: 'negative timestamp', sign: { timestamp: '-5' }, send: {} },
+	{ name: 'timestamp with a trailing newline', sign: { timestamp: `${NOW}\n` }, send: {} },
 	{
 		name: 'timestamp in milliseconds is not malformed, but far in the future',
 		sign: { timestamp: `${NOW}000` },
@@ -171,6 +172,7 @@ const VERIFY_CASES = [
 	{ name: 'signature without its sha256= prefix', sign: {}, send: { signature: (s) => s.slice('sha256='.length) } },
 	{ name: 'signature in uppercase hex', sign: {}, send: { signature: (s) => `sha256=${s.slice(7).toUpperCase()}` } },
 	{ name: 'signature one character short', sign: {}, send: { signature: (s) => s.slice(0, -1) } },
+	{ name: 'signature with a trailing newline', sign: {}, send: { signature: (s) => `${s}\n` } },
 	{ name: 'another algorithm named', sign: {}, send: { signature: (s) => `sha512=${s.slice(7)}` } },
 ];
 
