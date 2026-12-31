@@ -266,12 +266,13 @@ importers:
       '@wpdoctor/astro-wp-core':
         specifier: workspace:^
         version: link:../astro-wp-core
-      astro:
-        specifier: ^7.0.0
-        version: 7.5.4(@netlify/blobs@11.1.15(supports-color@7.2.0))(@types/node@24.19.5)(@typescript-eslint/types@8.79.0)(@upstash/redis@1.41.1)(ioredis@6.2.0(supports-color@7.2.0))(yaml@2.9.1)
       redis:
         specifier: ^5.0.0 || ^6.0.0
         version: 6.4.0(@opentelemetry/api@1.9.1)
+    devDependencies:
+      astro:
+        specifier: ^7.5.4
+        version: 7.5.4(@netlify/blobs@11.1.15(supports-color@7.2.0))(@types/node@24.19.5)(@typescript-eslint/types@8.79.0)(@upstash/redis@1.41.1)(ioredis@6.2.0(supports-color@7.2.0))(yaml@2.9.1)
 
   packages/astro-wp-core: {}
 

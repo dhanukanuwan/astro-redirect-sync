@@ -69,6 +69,69 @@ export default create;
 It is called once per server instance, with the descriptor's `config` and `env()`, which reads a
 server environment variable at runtime.
 
+## The runtime module
+
+`@wpdoctor/astro-redirect-sync/runtime` gives a site's own code the redirects. It works in a site
+with the integration, which gives it its settings.
+
+### Placing the middleware yourself
+
+By default the integration adds its middleware before the site's (`order: 'pre'`). To place it
+yourself, for example after a gate of your own, or to change where redirects point, set
+`middleware: false` and add `redirectMiddleware()` to your `sequence()`:
+
+```ts
+// src/middleware.ts
+import { sequence } from 'astro:middleware';
+import { redirectMiddleware } from '@wpdoctor/astro-redirect-sync/runtime';
+
+export const onRequest = sequence(
+  siteGate,
+  redirectMiddleware({
+    transformLocation: (location) => location.replace('https://cms.example.com/', 'https://www.example.com/'),
+  }),
+);
+```
+
+| Option               | Default           | What it does                                                                                                                                                                       |
+| -------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `transformLocation`  | none              | `(location, url, match) => string \| URL`, sync or async: changes where a redirect points before it is sent. It is given the location as WordPress would send it, even when empty. |
+| `exclude`            | none              | More paths to leave alone, added to the integration's: a path such as `/api` (it and every path below it) or a regular expression tested against the path.                         |
+| `redirectBy`         | the integration's | The `X-Redirect-By` header's value, or `false` for none.                                                                                                                           |
+| `forwardQueryOnMiss` | the integration's | Retry a request without its extra query parameters, and carry them to the target.                                                                                                  |
+
+`transformLocation` is only an option here: a function can't cross from `astro.config.mjs` into the
+server bundle.
+
+The middleware answers a request with its rule's status and location, as WordPress does. A target
+that WordPress cleans to nothing is sent the same way: the rule's status with an empty `Location`
+header, unless `transformLocation` replaces it. A request that no rule matches, or that comes while
+there are no rules yet, goes on to the site. Every method is redirected, as in WordPress.
+Prerendered pages are left alone, since their middleware runs at build time.
+
+### Sitemaps and alternate links
+
+A sitemap or an `hreflang` link shouldn't list a URL that redirects:
+
+```ts
+import { getRedirectIndex, hasRule, isRedirected, redirectFor } from '@wpdoctor/astro-redirect-sync/runtime';
+
+await isRedirected('/old-page/'); // true
+await redirectFor('/old-page/?a=1'); // { location: '/new-page/', status: 301, ruleId: 12 }
+
+// For many URLs, read the rules once.
+const index = await getRedirectIndex();
+const listed = urls.filter((url) => index === null || !hasRule(index, url));
+```
+
+- `redirectFor(url, options?)` takes a path with its query, or a full URL, and gives the redirect
+  the middleware would send (before `transformLocation`), or `null`. Paths the integration
+  leaves alone never redirect.
+- `isRedirected(url, options?)` is `redirectFor()` as a yes or no.
+- `getRedirectIndex(options?)` gives the rules in use, or `null` while there are none.
+- Options: `locals`, the request's `Astro.locals`, so a check of the store that falls due can use the
+  platform's `waitUntil`; and `forwardQueryOnMiss`, the integration's unless given.
+
 ## Licence
 
 GPL-3.0-or-later. Copyright (C) 2026 Dhanuka Gunarathna. The matcher is derived from the

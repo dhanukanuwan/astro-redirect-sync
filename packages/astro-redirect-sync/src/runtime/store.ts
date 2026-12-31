@@ -94,7 +94,7 @@ export function createRedirectStore(options: RedirectStoreOptions): RedirectStor
 		((text: string) => {
 			console.warn(`[redirect-sync] ${text}`);
 		});
-	const now = options.now ?? Date.now;
+	const now = options.now ?? (() => Date.now());
 
 	let current: Current | undefined;
 	let loading: Promise<RuleIndex | null> | undefined;
