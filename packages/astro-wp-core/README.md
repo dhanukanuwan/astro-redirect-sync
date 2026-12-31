@@ -187,8 +187,10 @@ from any of three libraries, and imports none of them:
 - **Upstash** works over HTTP, so it runs on Workers and edge functions too. Without
   `automaticDeserialization: false`, Upstash reads a stored `'42'` back as the number 42, so the
   adapter refuses such a client with a `TypeError`.
-- **A `keyPrefix`** on a node-redis or ioredis client is kept, so several sites can share one
-  database: each lists only its own keys.
+- **A key prefix** lets several sites share one database: each lists only its own keys. Give it as
+  `redis(client, { keyPrefix: 'site-a:' })`, with any of the three clients, or as the `keyPrefix`
+  of a node-redis or ioredis client; both are kept, the client's first. Keys are checked before the
+  prefix goes on, so they can still be 200 characters long.
 - **One Redis server**, not a cluster: `list()` uses `SCAN`, which sees one node's keys.
 
 ### `netlifyBlobs(store)`
@@ -208,9 +210,34 @@ takes a store from `getStore()`, and imports nothing from `@netlify/blobs`.
   strong read needs.
 - `list()` reads every page.
 
+### `unstorage(driver)`
+
+```js
+import fsLiteDriver from 'unstorage/drivers/fs-lite';
+import { unstorage } from '@wpdoctor/astro-wp-core';
+
+const storage = unstorage(fsLiteDriver({ base: '.redirects' }));
+```
+
+Keeps the store in any [unstorage](https://unstorage.unjs.io/) driver, such as those behind Astro's
+session drivers. Pass the driver itself, not a storage from `createStorage()`, which would read JSON
+in values back as objects and numbers; such a storage is refused with a `TypeError`, and so is a
+driver that can't write.
+
+- **Keys are encoded** into one segment of `a–z 0–9 - _` before the driver sees them, and decoded
+  when listed: drivers read `:` as a path separator and `.` and `..` as path segments, and a disk
+  may not tell `a` from `A`. Uppercase letters, `_`, `:` and `.` take two characters each, so a
+  file system driver needs the encoded key to fit a file name (255 bytes on most).
+- **Values** must come back as text. A driver that parses them, as unstorage's `upstash` driver
+  does without `automaticDeserialization: false`, fails the read with a `TypeError`.
+- `list()` asks the driver for every key and keeps those that start with the prefix, and leaves out
+  keys that aren't encoded ones, as when the store is shared. It suits a store of a few keys, which
+  is what the integrations keep.
+
 Each adapter passes the same contract tests (`packages/astro-wp-core/test/storage-contract.ts`).
 `redis()` also runs them against a real Redis, and against Upstash's REST API through
-serverless-redis-http; `netlifyBlobs()` against Netlify Blobs' local sandbox.
+serverless-redis-http; `netlifyBlobs()` against Netlify Blobs' local sandbox; `unstorage()` with
+unstorage's memory and fs-lite drivers.
 
 ## Licence
 
