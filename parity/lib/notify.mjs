@@ -3,12 +3,14 @@
 //
 // WordPress sends each frontend
 //
-//   POST {frontend}/_wpdoctor/redirect-sync
+//   POST {frontend}{syncPath}
 //   Content-Type: application/json
 //   {"event":"redirects.changed"}
 //
-// signed as signing.json describes. The signed path is the frontend URL's own path followed by
-// /_wpdoctor/redirect-sync, so a frontend below a path (https://example.com/shop) signs
+// signed as signing.json describes. The sync path is /_wpdoctor/redirect-sync unless the site
+// sets another, the same on WordPress (its Sync path setting) and on the frontend (the
+// integration's syncPath option). The signed path is the frontend URL's own path followed by the
+// sync path, so a frontend below a path (https://example.com/shop) signs
 // /shop/_wpdoctor/redirect-sync. The frontend checks the signature, pulls the rules from the rules
 // endpoint, stores them and answers with JSON:
 //
@@ -25,7 +27,11 @@
 import { payloadExample } from './payload.mjs';
 import { NOW, RESULTS, SECRET, SIGNATURE_HEADER, TIMESTAMP_HEADER, signature, verify } from './signing.mjs';
 
+/** The sync path when the site sets none. */
 export const SYNC_PATH = '/_wpdoctor/redirect-sync';
+
+/** The longest sync path, in characters. */
+export const SYNC_PATH_MAX = 200;
 export const BODY = JSON.stringify({ event: 'redirects.changed' });
 
 /** Each error code, with the status it comes with. */
@@ -38,8 +44,86 @@ const VERSION = /^[0-9a-f]{64}$/;
 const UNCOMPILABLE = [13];
 
 const FRONTENDS = [
-	{ name: 'a frontend at the root of its host', frontend: 'https://www.example.com' },
-	{ name: 'a frontend below a path: the path is signed too', frontend: 'https://example.com/shop' },
+	{ name: 'a frontend at the root of its host', frontend: 'https://www.example.com', syncPath: SYNC_PATH },
+	{
+		name: 'a frontend below a path: the path is signed too',
+		frontend: 'https://example.com/shop',
+		syncPath: SYNC_PATH,
+	},
+	{
+		name: "a sync path of its own, after the frontend's path",
+		frontend: 'https://example.com/shop',
+		syncPath: '/hooks/redirect-sync',
+	},
+];
+
+/** A segment: unreserved characters only, so the path is the same encoded and decoded. */
+const SEGMENT = /^[A-Za-z0-9._~-]+$/;
+
+/**
+ * Why a sync path isn't valid, or null when it is. A sync path is "/" followed by one or more
+ * segments separated by "/", each made of A-Z, a-z, 0-9, ".", "_", "~" and "-" and neither "." nor
+ * "..", with no trailing slash, at most SYNC_PATH_MAX characters. Compared as is: no trimming, no
+ * case folding.
+ *
+ * @param {unknown} path
+ * @returns {string | null}
+ */
+export function syncPathProblem(path) {
+	if (typeof path !== 'string') {
+		return 'is not a string';
+	}
+	if (path.length > SYNC_PATH_MAX) {
+		return `is longer than ${SYNC_PATH_MAX} characters`;
+	}
+	if (!path.startsWith('/')) {
+		return 'does not start with /';
+	}
+	if (path === '/' || path.endsWith('/')) {
+		return 'ends with /';
+	}
+	for (const segment of path.slice(1).split('/')) {
+		if (segment === '') {
+			return 'has an empty segment';
+		}
+		if (segment === '.' || segment === '..') {
+			return `has a ${segment} segment`;
+		}
+		if (!SEGMENT.test(segment)) {
+			return `has a segment with a character other than A-Z, a-z, 0-9, ".", "_", "~" and "-": ${segment}`;
+		}
+	}
+	return null;
+}
+
+/** Sync paths that are valid, each with what it shows. */
+const VALID_SYNC_PATHS = [
+	{ path: SYNC_PATH, why: 'the default' },
+	{ path: '/hooks/redirect-sync', why: 'two segments' },
+	{ path: '/sync', why: 'one segment' },
+	{ path: '/.well-known/wpdoctor-sync', why: 'a segment may start with a dot' },
+	{ path: '/A~b_c-d.1', why: 'every allowed character, in either case' },
+	{ path: `/${'a'.repeat(SYNC_PATH_MAX - 1)}`, why: `${SYNC_PATH_MAX} characters, the longest allowed` },
+];
+
+/** Sync paths that aren't valid, each with why. */
+const INVALID_SYNC_PATHS = [
+	{ path: '', why: 'empty' },
+	{ path: '/', why: 'no segment' },
+	{ path: '_wpdoctor/redirect-sync', why: 'no leading /' },
+	{ path: '/_wpdoctor/redirect-sync/', why: 'a trailing /' },
+	{ path: '/_wpdoctor//redirect-sync', why: 'an empty segment' },
+	{ path: '/_wpdoctor/./redirect-sync', why: 'a . segment' },
+	{ path: '/_wpdoctor/../redirect-sync', why: 'a .. segment' },
+	{ path: ' /_wpdoctor/redirect-sync', why: 'a space: nothing is trimmed' },
+	{ path: '/redirect%20sync', why: 'percent-encoding' },
+	{ path: '/redirect-sync?token=1', why: 'a query string' },
+	{ path: '/redirect-sync#top', why: 'a fragment' },
+	{ path: '/[slug]/redirect-sync', why: "brackets, a route parameter in Astro's syntax" },
+	{ path: '/ändern', why: 'a character outside ASCII' },
+	{ path: '\\redirect-sync', why: 'a backslash' },
+	{ path: 'https://example.com/redirect-sync', why: 'a URL, not a path' },
+	{ path: `/${'a'.repeat(SYNC_PATH_MAX)}`, why: `${SYNC_PATH_MAX + 1} characters` },
 ];
 
 /**
@@ -48,14 +132,15 @@ const FRONTENDS = [
  * @param {string} frontend The frontend's URL, without a trailing slash.
  * @param {string} [secret]
  * @param {number} [now] The time of signing, in Unix seconds.
+ * @param {string} [syncPath] A valid sync path.
  */
-export function notifyRequest(frontend, secret = SECRET, now = NOW) {
+export function notifyRequest(frontend, secret = SECRET, now = NOW, syncPath = SYNC_PATH) {
 	const { pathname } = new URL(frontend);
-	const path = `${pathname === '/' ? '' : pathname}${SYNC_PATH}`;
+	const path = `${pathname === '/' ? '' : pathname}${syncPath}`;
 	const timestamp = String(now);
 	return {
 		method: 'POST',
-		url: `${frontend}${SYNC_PATH}`,
+		url: `${frontend}${syncPath}`,
 		path,
 		headers: {
 			'Content-Type': 'application/json',
@@ -87,11 +172,16 @@ export function notifyExample() {
 		body: { error: 'signature', signature: result, message: SIGNATURE_MESSAGES[result] },
 	}));
 	return {
-		path: SYNC_PATH,
+		syncPath: { default: SYNC_PATH, max: SYNC_PATH_MAX, valid: VALID_SYNC_PATHS, invalid: INVALID_SYNC_PATHS },
 		body: BODY,
 		secret: SECRET,
 		now: NOW,
-		requests: FRONTENDS.map(({ name, frontend }) => ({ name, frontend, ...notifyRequest(frontend) })),
+		requests: FRONTENDS.map(({ name, frontend, syncPath }) => ({
+			name,
+			frontend,
+			syncPath,
+			...notifyRequest(frontend, SECRET, NOW, syncPath),
+		})),
 		answers: [
 			{
 				name: 'synced',
@@ -194,10 +284,32 @@ export function answerProblems({ status, body }) {
  */
 export function notifyProblems(example) {
 	const problems = [];
+	const { syncPath } = example;
+	if (syncPath.default !== SYNC_PATH || syncPath.max !== SYNC_PATH_MAX) {
+		problems.push(
+			`the default sync path ${JSON.stringify(syncPath.default)} is not ${SYNC_PATH}, or its longest is not ${SYNC_PATH_MAX}`,
+		);
+	}
+	for (const { path, why } of syncPath.valid) {
+		const problem = syncPathProblem(path);
+		if (problem !== null) {
+			problems.push(`valid sync path ${JSON.stringify(path)} (${why}) ${problem}`);
+		}
+	}
+	for (const { path, why } of syncPath.invalid) {
+		if (syncPathProblem(path) === null) {
+			problems.push(`invalid sync path ${JSON.stringify(path)} (${why}) is valid`);
+		}
+	}
+
 	for (const request of example.requests) {
-		const { name, frontend, ...sent } = request;
-		if (JSON.stringify(sent) !== JSON.stringify(notifyRequest(frontend, example.secret, example.now))) {
-			problems.push(`request "${name}" is not the notify for ${frontend}`);
+		const { name, frontend, syncPath: requestPath, ...sent } = request;
+		if (syncPathProblem(requestPath) !== null) {
+			problems.push(`request "${name}" has an invalid sync path`);
+		}
+		const expected = notifyRequest(frontend, example.secret, example.now, requestPath);
+		if (JSON.stringify(sent) !== JSON.stringify(expected)) {
+			problems.push(`request "${name}" is not the notify for ${frontend} at ${requestPath}`);
 		}
 		const result = verify({
 			secret: example.secret,
@@ -241,14 +353,21 @@ export function notifyProblems(example) {
 }
 
 /**
- * contract/notify.json: the fixed parts, then one request and one answer per line.
+ * contract/notify.json: the sync path's rules with one example per line, the fixed parts, then one
+ * request and one answer per line.
  *
  * @returns {string}
  */
 export function notifyContract() {
-	const { requests, answers, ...fixed } = notifyExample();
+	const { syncPath, requests, answers, ...fixed } = notifyExample();
+	const lines = (items, indent) => items.map((item) => `${indent}${JSON.stringify(item)}`).join(',\n');
+	const list = (name, items) => `  ${JSON.stringify(name)}: [\n${lines(items, '    ')}\n  ]`;
+	const paths = [
+		`    "default": ${JSON.stringify(syncPath.default)}`,
+		`    "max": ${JSON.stringify(syncPath.max)}`,
+		`    "valid": [\n${lines(syncPath.valid, '      ')}\n    ]`,
+		`    "invalid": [\n${lines(syncPath.invalid, '      ')}\n    ]`,
+	];
 	const fields = Object.entries(fixed).map(([name, value]) => `  ${JSON.stringify(name)}: ${JSON.stringify(value)}`);
-	const list = (name, items) =>
-		`  ${JSON.stringify(name)}: [\n${items.map((item) => `    ${JSON.stringify(item)}`).join(',\n')}\n  ]`;
-	return `{\n${[...fields, list('requests', requests), list('answers', answers)].join(',\n')}\n}\n`;
+	return `{\n${[`  "syncPath": {\n${paths.join(',\n')}\n  }`, ...fields, list('requests', requests), list('answers', answers)].join(',\n')}\n}\n`;
 }
