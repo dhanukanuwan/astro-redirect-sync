@@ -85,10 +85,10 @@ export function verify({ secret, now, method, path, body, timestamp, signature: 
 }
 
 // Invented secrets, at least 32 characters like the ones the plugin generates.
-const SECRET = 'contract-test-secret-0123456789abcdef';
+export const SECRET = 'contract-test-secret-0123456789abcdef';
 const OTHER_SECRET = 'contract-other-secret-fedcba9876543210';
 // 2027-01-01T00:00:00Z.
-const NOW = 1798761600;
+export const NOW = 1798761600;
 const NOTIFY = { method: 'POST', path: '/_wpdoctor/redirect-sync', body: '{"event":"redirects.changed"}' };
 const RULES = { method: 'GET', path: '/wp-json/wpdoctor/v1/redirects', body: '' };
 

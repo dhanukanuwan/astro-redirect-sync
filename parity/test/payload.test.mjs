@@ -130,12 +130,12 @@ describe('the example', () => {
 				...example,
 				payload: { ...example.payload, rules: swapped, version: rulesVersion(swapped) },
 			}),
-		).toEqual([expect.stringMatching(/^the rules are \[12,5,4,3,2,1,6\]/)]);
+		).toEqual([expect.stringMatching(/^the rules are \[13,12,5,4,3,2,1,6\]/)]);
 
 		const fewer = example.payload.rules.slice(1);
 		expect(
 			exampleProblems({ ...example, payload: { ...example.payload, rules: fewer, version: rulesVersion(fewer) } }),
-		).toEqual(['11 enabled rows, but 6 rules and 4 skipped']);
+		).toEqual(['12 enabled rows, but 7 rules and 4 skipped']);
 	});
 
 	test('payload.json is the example, one row and one rule per line', () => {
