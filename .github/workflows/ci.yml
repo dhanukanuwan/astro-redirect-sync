@@ -38,6 +38,8 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The packages import each other through their builds, which typed linting reads.
+      - run: pnpm build
       - name: ESLint and Prettier
         run: pnpm lint
       - name: Contract files are up to date
@@ -72,8 +74,9 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
+      # Before typecheck: the packages import each other through their builds.
       - run: pnpm build
+      - run: pnpm typecheck
       - name: Tests with coverage
         run: pnpm test
 

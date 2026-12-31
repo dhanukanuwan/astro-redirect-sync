@@ -34,6 +34,8 @@ run() {
 
 run 'Leak check, working tree' sh scripts/leak-check.sh --tree
 run 'Leak check, staged changes' sh scripts/leak-check.sh --staged
+# The packages import each other through their builds, so typed linting and TypeScript need them.
+run 'Build the packages' $PNPM build
 run 'ESLint and Prettier' $PNPM lint
 run 'TypeScript' $PNPM typecheck
 run 'PHP_CodeSniffer on the parity harness (WPCS, PHPCompatibilityWP)' $PNPM lint:php

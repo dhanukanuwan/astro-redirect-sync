@@ -28,9 +28,9 @@ Composer, and Docker for the local WordPress that the parity harness runs in.
 ```sh
 pnpm install        # also points git at the hooks in .githooks
 composer install    # PHP tools for the parity harness's PHP side
+pnpm build          # first: the packages import each other through their builds
 pnpm typecheck      # TypeScript, sources and tests
 pnpm lint           # ESLint and Prettier; `pnpm format` fixes formatting
-pnpm build
 pnpm test           # Vitest, failing under 90% line or branch coverage
 pnpm check:packages # publint and Are the Types Wrong on the packed packages
 pnpm lint:php       # WordPress Coding Standards and PHPCompatibilityWP (phpcs), on parity/php
@@ -107,7 +107,8 @@ The plugin repository keeps a copy and fails its CI when the copy differs from `
 against Redirection whenever it runs the built-in corpus on the pinned release. After changing the
 corpus or the pin, rewrite them with `pnpm parity --update-contract`. The signing vectors are built
 by `parity/lib/signing.mjs`, and the examples by `parity/lib/payload.mjs` and
-`parity/lib/notify.mjs`; after changing any of them, run `pnpm contract:update`. See
+`parity/lib/notify.mjs`; after changing any of them, run `pnpm contract:update`. The core
+package's `sign()` and `verify()` are tested against `signing.json` too. See
 [contract/README.md](contract/README.md).
 
 ### Leak check

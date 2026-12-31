@@ -21,6 +21,10 @@ pnpm wp-env start   # WordPress on http://localhost:8890 (admin / password), wit
 
 The [README](README.md#development) lists every command.
 
+`@wpdoctor/astro-redirect-sync` imports `@wpdoctor/astro-wp-core` through its build, so run
+`pnpm build` after changing the core and before type-checking or linting (`pnpm check` does). The
+tests run on the core's source, so they don't need it.
+
 ## Branches and pull requests
 
 - One task, one branch, one pull request. Never push to `main`.
@@ -35,6 +39,7 @@ own feature works.
 
 1. **`pnpm check` passes.** It runs everything that needs no Docker, in this order:
    - the leak check, on the working tree and on the staged changes
+   - the package build, which typed linting and TypeScript read
    - ESLint and Prettier, then TypeScript
    - PHP_CodeSniffer with WPCS and PHPCompatibilityWP, then PHPStan, on the parity harness's PHP
    - Vitest with its coverage thresholds
