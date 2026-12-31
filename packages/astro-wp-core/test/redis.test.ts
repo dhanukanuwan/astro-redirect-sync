@@ -7,6 +7,7 @@ import {
 	type IORedisClientLike,
 	type NodeRedisClientLike,
 	type RedisClientLike,
+	type RedisOptions,
 	type Storage,
 	type UpstashClientLike,
 } from '../src/index.js';
@@ -87,15 +88,19 @@ function upstashClient(database: FakeDatabase): UpstashClientLike & { opts?: unk
 	};
 }
 
-function shared(make: (database: FakeDatabase) => RedisClientLike, otherKeys: string[] = []) {
+function shared(
+	make: (database: FakeDatabase) => RedisClientLike,
+	otherKeys: string[] = [],
+	options: RedisOptions = {},
+) {
 	return () => {
 		const database = new FakeDatabase();
 		// Another site's keys in the same database, which a keyPrefix keeps out of sight.
 		for (const key of otherKeys) {
 			database.values.set(key, 'another site');
 		}
-		const storage = redis(make(database));
-		return { storage, twin: { ...redis(make(database)), name: `${storage.name} (twin)` } };
+		const storage = redis(make(database), options);
+		return { storage, twin: { ...redis(make(database), options), name: `${storage.name} (twin)` } };
 	};
 }
 
@@ -112,6 +117,18 @@ storageContract(
 	{ shared: true },
 );
 storageContract('redis() with an Upstash client (stand-in)', shared(upstashClient), { shared: true });
+storageContract(
+	'redis() with an Upstash client and its own keyPrefix (stand-in)',
+	shared(upstashClient, ['site-b:version', 'site-a'], { keyPrefix: 'site-a:' }),
+	{ shared: true },
+);
+storageContract(
+	"redis() with its own keyPrefix after an ioredis client's (stand-in)",
+	shared((database) => ioredisClient(database, { keyPrefix: 'app:' }), ['app:site-b:version', 'site-a:version'], {
+		keyPrefix: 'site-a:',
+	}),
+	{ shared: true },
+);
 
 /** A method that does nothing, for objects that only need to have one. */
 function nothing(): undefined {
@@ -162,6 +179,29 @@ describe('redis()', () => {
 		const client = { ...nodeRedisClient(new FakeDatabase()), options: { keyPrefix: new Uint8Array([97, 58]) } };
 		expect(() => redis(client)).toThrow(
 			"redis() takes a client whose keyPrefix is a string, so it can list the client's keys.",
+		);
+	});
+
+	test("puts its own keyPrefix after the client's, and checks keys without them", async () => {
+		const database = new FakeDatabase();
+		const storage = redis(nodeRedisClient(database, { keyPrefix: 'app:' }), { keyPrefix: 'site-a:' });
+		const key = `rules:${'a'.repeat(194)}`;
+		await storage.set(key, 'long');
+		expect([...database.values.keys()]).toEqual([`app:site-a:${key}`]);
+		expect(await storage.list('rules:')).toEqual([key]);
+		await expect(storage.get('.')).rejects.toThrow(TypeError);
+	});
+
+	test.each([
+		['a slash', 'site/a'],
+		['a dot alone', '.'],
+		['over 200 characters', 'a'.repeat(201)],
+		['a number', 7],
+	])('refuses a keyPrefix with %s', (_name, keyPrefix) => {
+		expect(() => redis(ioredisClient(new FakeDatabase()), { keyPrefix: keyPrefix as string })).toThrow(
+			new TypeError(
+				`redis() takes a keyPrefix of up to 200 characters of A–Z, a–z, 0–9, ":", ".", "_" and "-": ${JSON.stringify(keyPrefix)}`,
+			),
 		);
 	});
 

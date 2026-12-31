@@ -22,10 +22,33 @@
   "bugs": "https://github.com/dhanukanuwan/astro-headless-bridge/issues",
   "type": "module",
   "sideEffects": false,
+  "engines": {
+    "node": ">=22.23.4"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./storage/memory": {
+      "types": "./dist/storage/entrypoints/memory.d.ts",
+      "default": "./dist/storage/entrypoints/memory.js"
+    },
+    "./storage/cloudflare-kv": {
+      "types": "./dist/storage/entrypoints/cloudflare-kv.d.ts",
+      "default": "./dist/storage/entrypoints/cloudflare-kv.js"
+    },
+    "./storage/netlify-blobs": {
+      "types": "./dist/storage/entrypoints/netlify-blobs.d.ts",
+      "default": "./dist/storage/entrypoints/netlify-blobs.js"
+    },
+    "./storage/redis": {
+      "types": "./dist/storage/entrypoints/redis.d.ts",
+      "default": "./dist/storage/entrypoints/redis.js"
+    },
+    "./storage/upstash": {
+      "types": "./dist/storage/entrypoints/upstash.d.ts",
+      "default": "./dist/storage/entrypoints/upstash.js"
     }
   },
   "files": [
@@ -40,7 +63,21 @@
     "@wpdoctor/astro-wp-core": "workspace:^"
   },
   "peerDependencies": {
-    "astro": "^7.0.0"
+    "@netlify/blobs": "^11.1.13",
+    "@upstash/redis": "^1.34.0",
+    "astro": "^7.0.0",
+    "redis": "^5.0.0 || ^6.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@netlify/blobs": {
+      "optional": true
+    },
+    "@upstash/redis": {
+      "optional": true
+    },
+    "redis": {
+      "optional": true
+    }
   },
   "publishConfig": {
     "access": "public",

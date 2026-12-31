@@ -1,7 +1,7 @@
 /**
  * The `redis()` adapter: a Redis database, through node-redis, ioredis or Upstash's REST client.
  */
-import { assertStorageKey, assertStoragePrefix, later, type Storage } from './storage.js';
+import { assertStorageKey, assertStoragePrefix, isStorageKey, later, type Storage } from './storage.js';
 
 /** How many keys to ask each `SCAN` for. Redis treats it as a hint. */
 const SCAN_COUNT = 1000;
@@ -44,6 +44,14 @@ function givesRawValues(client: UpstashClientLike): boolean {
 }
 
 export type RedisClientLike = NodeRedisClientLike | IORedisClientLike | UpstashClientLike;
+
+export interface RedisOptions {
+	/**
+	 * Put before every key, so several sites can share one database: `site-a:`. Keys of up to 200
+	 * characters still fit, because the adapter checks a key before adding it. Default: none.
+	 */
+	keyPrefix?: string | undefined;
+}
 
 type Kind = 'node-redis' | 'ioredis' | 'upstash';
 
@@ -129,27 +137,35 @@ function upstashScan(client: UpstashClientLike): Scan {
  *   Without that option, Upstash reads a stored `'42'` back as the number 42, so the adapter
  *   refuses the client.
  *
- * The client's `keyPrefix` (node-redis or ioredis) is kept: it's the way to share one database
- * between sites. One Redis server, not a cluster: `SCAN` would see one node's keys.
+ * To share one database between sites, give each a `keyPrefix`, here or on a node-redis or
+ * ioredis client: both are kept, the client's first. One Redis server, not a cluster: `SCAN`
+ * would see one node's keys.
  *
- * @throws {TypeError} When `client` isn't one of these.
+ * @throws {TypeError} When `client` isn't one of these, or the `keyPrefix` isn't up to 200 key
+ *   characters.
  */
-export function redis(client: RedisClientLike): Storage {
+export function redis(client: RedisClientLike, options: RedisOptions = {}): Storage {
 	const kind = kindOf(client);
 	if (kind === undefined) {
 		throw new TypeError(
 			'redis() takes a client from redis (node-redis), ioredis or @upstash/redis. Check that the client is made before the store.',
 		);
 	}
-	let keyPrefix = '';
+	const ownPrefix = options.keyPrefix ?? '';
+	if (typeof ownPrefix !== 'string' || (ownPrefix !== '' && !isStorageKey(ownPrefix))) {
+		throw new TypeError(
+			`redis() takes a keyPrefix of up to 200 characters of A–Z, a–z, 0–9, ":", ".", "_" and "-": ${JSON.stringify(ownPrefix)}`,
+		);
+	}
+	let clientPrefix = '';
 	let scan: Scan;
 	if (kind === 'node-redis') {
 		const nodeRedis = client as NodeRedisClientLike;
-		keyPrefix = keyPrefixOf(nodeRedis);
+		clientPrefix = keyPrefixOf(nodeRedis);
 		scan = nodeRedisScan(nodeRedis);
 	} else if (kind === 'ioredis') {
 		const ioredis = client as IORedisClientLike;
-		keyPrefix = keyPrefixOf(ioredis);
+		clientPrefix = keyPrefixOf(ioredis);
 		scan = ioredisScan(ioredis);
 	} else {
 		const upstash = client as UpstashClientLike;
@@ -165,7 +181,7 @@ export function redis(client: RedisClientLike): Storage {
 		get(key) {
 			return later(async () => {
 				assertStorageKey(key);
-				const value = await client.get(key);
+				const value = await client.get(`${ownPrefix}${key}`);
 				if (value !== null && typeof value !== 'string') {
 					throw new TypeError(
 						`Redis gave a ${typeof value} for ${key}, not text. Check how the client decodes replies.`,
@@ -177,22 +193,24 @@ export function redis(client: RedisClientLike): Storage {
 		set(key, value) {
 			return later(async () => {
 				assertStorageKey(key);
-				await client.set(key, value);
+				await client.set(`${ownPrefix}${key}`, value);
 			});
 		},
 		delete(key) {
 			return later(async () => {
 				assertStorageKey(key);
-				await client.del(key);
+				await client.del(`${ownPrefix}${key}`);
 			});
 		},
 		list(prefix) {
 			return later(async () => {
 				assertStoragePrefix(prefix);
-				// Keys and prefixes hold no glob characters (`*?[]\`), so the prefix is safe in a pattern.
-				const keys = await scan(`${keyPrefix}${prefix}*`);
+				// SCAN's pattern and replies don't get the client's prefix. Keys and prefixes hold no glob
+				// characters (`*?[]\`), so they are safe in a pattern.
+				const before = `${clientPrefix}${ownPrefix}`;
+				const keys = await scan(`${before}${prefix}*`);
 				// SCAN can give a key twice when the database changes while it runs.
-				return [...new Set(keys.map((key) => key.slice(keyPrefix.length)))];
+				return [...new Set(keys.map((key) => key.slice(before.length)))];
 			});
 		},
 	};

@@ -19,6 +19,9 @@
   "bugs": "https://github.com/dhanukanuwan/astro-headless-bridge/issues",
   "type": "module",
   "sideEffects": false,
+  "engines": {
+    "node": ">=22.23.4"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

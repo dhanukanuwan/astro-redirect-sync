@@ -38,6 +38,7 @@
     "@changesets/cli": "^3.2.0",
     "@cloudflare/workers-types": "^5.20261227.1",
     "@eslint/js": "^10.0.1",
+    "@netlify/blobs": "^11.1.15",
     "@types/node": "^24.0.0",
     "@typescript/native": "npm:typescript@^7.1.2",
     "@upstash/redis": "^1.41.1",
@@ -53,6 +54,7 @@
     "redis": "^6.4.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript-eslint": "^8.79.0",
+    "unstorage": "^1.17.6",
     "vitest": "^5.1.2"
   }
 }

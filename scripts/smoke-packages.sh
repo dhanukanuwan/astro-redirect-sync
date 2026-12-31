@@ -16,6 +16,7 @@ PNPM=${PNPM:-pnpm}
 PORT=${SMOKE_PORT:-4329}
 EXPECTED='301 /new-page/'
 EXPECTED_SIGNATURE='valid'
+EXPECTED_STORAGE='memory abc'
 
 TMP=$(mktemp -d)
 PREVIEW_STARTED=
@@ -40,7 +41,7 @@ step() {
 	printf '\n== %s\n' "$1"
 }
 
-step 'Build and pack'
+step "Build and pack, on Node $(node --version)"
 $PNPM build >"$TMP/build-packages.log" 2>&1 || {
 	cat "$TMP/build-packages.log" >&2
 	fail 'the package build failed'
@@ -111,7 +112,11 @@ grep -q "<p id=\"signature\">$EXPECTED_SIGNATURE</p>" "$TMP/page.html" || {
 	cat "$TMP/page.html" >&2
 	fail "the page doesn't show the signature as \"$EXPECTED_SIGNATURE\""
 }
-printf '  200  %s  %s, signature %s\n' "$url" "$EXPECTED" "$EXPECTED_SIGNATURE"
+grep -q "<p id=\"storage\">$EXPECTED_STORAGE</p>" "$TMP/page.html" || {
+	cat "$TMP/page.html" >&2
+	fail "the page doesn't show the store as \"$EXPECTED_STORAGE\""
+}
+printf '  200  %s  %s, signature %s, storage %s\n' "$url" "$EXPECTED" "$EXPECTED_SIGNATURE" "$EXPECTED_STORAGE"
 
 cd "$ROOT"
 printf '\nsmoke-packages: OK\n'
