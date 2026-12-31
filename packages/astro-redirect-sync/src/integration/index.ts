@@ -1,0 +1,179 @@
+/**
+ * The Astro integration: checks the options, declares the secret, adds the sync route and the
+ * middleware, and writes what the server bundle needs into a virtual module.
+ */
+import { createRequire } from 'node:module';
+import { isAbsolute } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { AstroConfig, AstroIntegration } from 'astro';
+import { envField } from 'astro/config';
+import { toExclusion, type RuntimeSettings } from '../runtime/settings.js';
+import { SECRET_VARIABLE } from '../runtime/sync.js';
+import type { StorageDescriptor } from '../storage/descriptor.js';
+import { resolveOptions, type RedirectSyncOptions, type ResolvedOptions } from './options.js';
+
+const PACKAGE = '@wpdoctor/astro-redirect-sync';
+const CORE = '@wpdoctor/astro-wp-core';
+
+/** The module the runtime reads its settings and its store from. */
+export const VIRTUAL_CONFIG = `virtual:${PACKAGE}/config`;
+const RESOLVED_CONFIG = `\0${VIRTUAL_CONFIG}`;
+
+/** A path whose last segment has a file extension, as Astro tells files from pages. */
+const WITH_FILE_EXTENSION = /\/[^/]+\.\w+$/;
+
+/** This module's own folder's files, which Astro imports by path. */
+function own(file: string): string {
+	return fileURLToPath(new URL(file, import.meta.url));
+}
+
+/** The paths the middleware leaves alone: Astro's own, and the sync route's. */
+function ownPaths(config: AstroConfig, syncPath: string): string[] {
+	const base = config.base.replace(/\/+$/, '');
+	return [
+		`${base}/${config.build.assets}`,
+		`${base}/_image`,
+		`${base}/_actions`,
+		`${base}/_server-islands`,
+		`${base}${syncPath}`,
+	];
+}
+
+/** What the runtime is given: the options it uses, with every path to leave alone. */
+export function runtimeSettings(options: ResolvedOptions, config: AstroConfig): RuntimeSettings {
+	return {
+		wordpressUrl: options.wordpressUrl,
+		restUrl: options.restUrl,
+		exclude: [...ownPaths(config, options.syncPath), ...options.exclude].map(toExclusion),
+		forwardQueryOnMiss: options.forwardQueryOnMiss,
+		redirectBy: options.redirectBy,
+		checkInterval: options.checkInterval,
+		pollInterval: options.pollInterval,
+	};
+}
+
+/** The part of Vite's plugin context the virtual module needs. */
+interface ResolveContext {
+	resolve(source: string, importer?: string, options?: { skipSelf?: boolean }): Promise<{ id: string } | null>;
+}
+
+/**
+ * The file a storage descriptor names. A file of the site's own is relative to the project's root.
+ * A package is looked for as Astro looks for session drivers: from this package's folder, or
+ * Astro's for an unstorage driver (`unstorage/drivers/*` is Astro's dependency), so pnpm's strict
+ * `node_modules` finds it; then from the project's root.
+ */
+export async function storageModule(
+	context: ResolveContext,
+	descriptor: StorageDescriptor,
+	root: URL,
+): Promise<string> {
+	const { entrypoint } = descriptor;
+	const specifier = entrypoint instanceof URL ? fileURLToPath(entrypoint) : entrypoint;
+	if (isAbsolute(specifier)) {
+		return specifier;
+	}
+	if (/^\.\.?\//.test(specifier)) {
+		return fileURLToPath(new URL(specifier, root));
+	}
+	if (specifier.startsWith(`${PACKAGE}/`)) {
+		// This package's own modules, found through its exports wherever it is installed.
+		return fileURLToPath(import.meta.resolve(specifier));
+	}
+	const fromRoot = fileURLToPath(new URL('package.json', root));
+	const importers =
+		descriptor.type === 'unstorage'
+			? [createRequire(import.meta.url).resolve('astro/package.json'), fromRoot]
+			: [own('./index.js'), fromRoot];
+	for (const importer of importers) {
+		const found = await context.resolve(specifier, importer, { skipSelf: true });
+		if (found !== null) {
+			return found.id;
+		}
+	}
+	throw new Error(
+		`redirectSync(): the storage module ${specifier} can't be found. Install the package that provides it in your project.`,
+	);
+}
+
+/** The virtual module's code. */
+export function virtualModule(settings: RuntimeSettings, descriptor: StorageDescriptor, file: string): string {
+	const written = { ...descriptor, entrypoint: String(descriptor.entrypoint) };
+	return [
+		`import factory from ${JSON.stringify(file)};`,
+		`export const settings = ${JSON.stringify(settings)};`,
+		`export const storage = { descriptor: ${JSON.stringify(written)}, factory };`,
+		'',
+	].join('\n');
+}
+
+/**
+ * Applies the WordPress Redirection plugin's rules in an Astro site with server output, kept in
+ * sync by the WPDoctor Astro Headless Bridge plugin's notify.
+ *
+ * @throws {TypeError} When an option is invalid, naming each and what it takes.
+ */
+export default function redirectSync(options: RedirectSyncOptions): AstroIntegration {
+	const resolved = resolveOptions(options);
+	let settings: RuntimeSettings | undefined;
+	let root: URL | undefined;
+
+	const plugin = {
+		name: PACKAGE,
+		resolveId(id: string) {
+			return id === VIRTUAL_CONFIG ? RESOLVED_CONFIG : undefined;
+		},
+		async load(this: ResolveContext, id: string) {
+			if (id !== RESOLVED_CONFIG) {
+				return undefined;
+			}
+			if (settings === undefined || root === undefined) {
+				throw new Error(`${VIRTUAL_CONFIG} was loaded before Astro's config was done.`);
+			}
+			return virtualModule(settings, resolved.storage, await storageModule(this, resolved.storage, root));
+		},
+	};
+
+	return {
+		name: PACKAGE,
+		hooks: {
+			'astro:config:setup'({ config, updateConfig, addMiddleware, injectRoute }) {
+				updateConfig({
+					// Optional, so a site without it still builds; its sync route then answers 503.
+					env: {
+						schema: {
+							[SECRET_VARIABLE]: envField.string({ context: 'server', access: 'secret', optional: true }),
+						},
+					},
+					// The runtime imports astro:* modules, which only work bundled.
+					vite: { ssr: { noExternal: [PACKAGE, CORE] }, plugins: [plugin] },
+				});
+				if (config.adapter === undefined) {
+					// Nothing can answer at runtime; astro:config:done says so. The runtime module
+					// still works in prerendered pages, with the rules read at build time.
+					return;
+				}
+				if (config.trailingSlash === 'always' && !WITH_FILE_EXTENSION.test(resolved.syncPath)) {
+					throw new TypeError(
+						`redirectSync(): with trailingSlash: 'always', Astro answers ${resolved.syncPath} only at ${resolved.syncPath}/, and WordPress sends its notify to ${resolved.syncPath} without following redirects. Give syncPath a file extension, here and in the WordPress plugin's Sync path setting, such as ${resolved.syncPath}.json, or set trailingSlash to 'ignore' or 'never'.`,
+					);
+				}
+				injectRoute({ pattern: resolved.syncPath, entrypoint: own('./sync-route.js'), prerender: false });
+				if (resolved.middleware === 'pre') {
+					addMiddleware({ order: 'pre', entrypoint: own('./middleware.js') });
+				}
+			},
+			'astro:config:done'({ config, buildOutput, logger }) {
+				root = config.root;
+				settings = runtimeSettings(resolved, config);
+				if (buildOutput === 'static') {
+					logger.warn(
+						'Redirects need on-demand rendering: add an adapter, such as @astrojs/node. Without one there is no sync route and no middleware; isRedirected() and the rest of @wpdoctor/astro-redirect-sync/runtime still work in prerendered pages, with the rules read from WordPress at build time.',
+					);
+				}
+			},
+		},
+	};
+}
+
+export type { RedirectSyncOptions } from './options.js';

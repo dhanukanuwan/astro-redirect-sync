@@ -3,6 +3,7 @@ dist/
 coverage/
 vendor/
 node_modules/
+.astro/
 pnpm-lock.yaml
 composer.lock
 **/CHANGELOG.md

@@ -15,9 +15,12 @@ import type { Background } from './background.js';
 /** The key that names the version in use. */
 export const VERSION_KEY = 'redirect-sync:version';
 
+/** What every version's payload key starts with. */
+export const RULES_PREFIX = 'redirect-sync:rules:';
+
 /** The key a version's payload is kept under. */
 export function rulesKey(version: string): string {
-	return `redirect-sync:rules:${version}`;
+	return `${RULES_PREFIX}${version}`;
 }
 
 /** How often a server instance checks the store for a new version, by default: 30 seconds. */
@@ -62,7 +65,7 @@ interface Current {
 	index: RuleIndex;
 }
 
-function message(error: unknown): string {
+export function message(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
 
@@ -71,7 +74,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 /** Rejects when `work` takes longer than `seconds`. */
-function within<T>(work: Promise<T>, seconds: number, what: string): Promise<T> {
+export function within<T>(work: Promise<T>, seconds: number, what: string): Promise<T> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const timeout = new Promise<never>((_resolve, reject) => {
 		timer = setTimeout(() => {
@@ -91,7 +94,7 @@ export function createRedirectStore(options: RedirectStoreOptions): RedirectStor
 		((text: string) => {
 			console.warn(`[redirect-sync] ${text}`);
 		});
-	const now = options.now ?? Date.now;
+	const now = options.now ?? (() => Date.now());
 
 	let current: Current | undefined;
 	let loading: Promise<RuleIndex | null> | undefined;

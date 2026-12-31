@@ -1,0 +1,622 @@
+import {
+	SIGNATURE_HEADER,
+	TIMESTAMP_HEADER,
+	WordPressError,
+	memory,
+	sign,
+	type Storage,
+} from '@wpdoctor/astro-wp-core';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import notify from '../../../contract/notify.json' with { type: 'json' };
+import example from '../../../contract/payload.json' with { type: 'json' };
+import { matchRule, type RedirectRule } from '../src/matcher/index.js';
+import type { Background } from '../src/runtime/background.js';
+import {
+	STORAGE_TIMEOUT,
+	VERSION_KEY,
+	createRedirectStore,
+	rulesKey,
+	type RedirectStore,
+} from '../src/runtime/store.js';
+import { DEFAULT_SYNC_PATH, createSyncHandler, type SyncOptions } from '../src/runtime/sync.js';
+import { rulesVersion, type FetchedRules, type RulesPayload } from '../src/wordpress.js';
+
+const SECRET = notify.secret;
+const NOW = notify.now * 1000;
+const payload = example.payload as RulesPayload;
+
+function contractAnswer(name: string): { status: number; body: unknown } {
+	const found = notify.answers.find((candidate) => candidate.name === name);
+	if (found === undefined) {
+		throw new Error(`notify.json has no answer named ${name}`);
+	}
+	return { status: found.status, body: found.body };
+}
+
+type ContractNotify = (typeof notify.requests)[number];
+
+function contractNotify(frontend: string): ContractNotify {
+	const found = notify.requests.find((candidate) => candidate.frontend === frontend);
+	if (found === undefined) {
+		throw new Error(`notify.json has no request for ${frontend}`);
+	}
+	return found;
+}
+
+/** The contract's notify to a frontend at the root of its host. */
+const rootNotify = contractNotify('https://www.example.com');
+/** The contract's notify to a frontend at https://example.com/shop. */
+const shopNotify = contractNotify('https://example.com/shop');
+
+function contractRequest(sent: ContractNotify, url = sent.url): Request {
+	return new Request(url, { method: sent.method, headers: sent.headers, body: sent.body });
+}
+
+/** A notify signed now, for the path of `url`, with the method and body given. */
+async function signedRequest(
+	url: string,
+	{
+		method = 'POST',
+		signedMethod = method,
+		body = notify.body,
+	}: { method?: string; signedMethod?: string; body?: string } = {},
+): Promise<Request> {
+	const path = new URL(url).pathname;
+	const headers = await sign(SECRET, { method: signedMethod, path, body }, notify.now);
+	return new Request(url, {
+		method,
+		headers: { 'content-type': 'application/json', ...headers },
+		...(method === 'GET' ? {} : { body }),
+	});
+}
+
+function rule(id: number, source: string, target: string, regex = false): RedirectRule {
+	return {
+		id,
+		source,
+		key: regex ? 'regex' : source,
+		target,
+		status: 301,
+		regex,
+		ignoreCase: false,
+		ignoreTrailing: false,
+		query: 'ignore',
+	};
+}
+
+async function payloadOf(rules: RedirectRule[], generatedAt = '2027-01-01T00:05:00Z'): Promise<RulesPayload> {
+	return {
+		schema: 1,
+		version: await rulesVersion(rules),
+		generatedAt,
+		rules,
+		skipped: { total: 0, byReason: { condition: 0, action: 0, code: 0, 'empty-target': 0 } },
+	};
+}
+
+/** A store in memory that records its writes and deletes, and can be made to fail or hang. */
+function fakeStorage() {
+	const inner = memory();
+	const state = {
+		writes: [] as string[],
+		deletes: [] as string[],
+		failing: new Set<'get' | 'set' | 'delete' | 'list'>(),
+		hanging: false,
+	};
+	const gate = <T>(operation: 'get' | 'set' | 'delete' | 'list', work: () => Promise<T>): Promise<T> => {
+		if (state.hanging) {
+			return new Promise(() => undefined);
+		}
+		return state.failing.has(operation) ? Promise.reject(new Error('connection refused')) : work();
+	};
+	const storage: Storage = {
+		name: 'fake',
+		get: (key) => gate('get', () => inner.get(key)),
+		set: (key, value) => {
+			state.writes.push(key);
+			return gate('set', () => inner.set(key, value));
+		},
+		delete: (key) => {
+			state.deletes.push(key);
+			return gate('delete', () => inner.delete(key));
+		},
+		list: (prefix) => gate('list', () => inner.list(prefix)),
+	};
+	return { storage, inner, state };
+}
+
+let pending: Promise<unknown>[];
+let warnings: string[];
+const background: Background = (work) => {
+	pending.push(work);
+};
+
+beforeEach(() => {
+	pending = [];
+	warnings = [];
+});
+
+afterEach(() => {
+	vi.useRealTimers();
+});
+
+interface Setup {
+	storage: ReturnType<typeof fakeStorage>;
+	store: RedirectStore;
+	fetches: number;
+	handle: (request: Request) => Promise<{ status: number; body: unknown; response: Response }>;
+}
+
+function setup(overrides: Partial<SyncOptions> & { fetched?: () => Promise<FetchedRules> } = {}): Setup {
+	const storage = fakeStorage();
+	const { fetched = () => Promise.resolve({ modified: true, payload }), ...rest } = overrides;
+	const result: Setup = {
+		storage,
+		fetches: 0,
+		store: createRedirectStore({
+			storage: () => Promise.resolve(storage.storage),
+			fetchRules: () => Promise.reject(new Error('the store under test never fetches')),
+			warn: (text) => warnings.push(text),
+		}),
+		handle: async (request) => {
+			const response = await handler(request, background);
+			await Promise.all(pending);
+			return { status: response.status, body: await response.clone().json(), response };
+		},
+	};
+	const handler = createSyncHandler({
+		secret: () => SECRET,
+		storage: () => Promise.resolve(storage.storage),
+		fetchRules: () => {
+			result.fetches += 1;
+			return fetched();
+		},
+		store: result.store,
+		warn: (text) => warnings.push(text),
+		now: () => NOW,
+		...rest,
+	});
+	return result;
+}
+
+describe('a notify as the contract signs it', () => {
+	test.each(notify.requests.map((request) => [request.name, request] as const))(
+		'%s: verified, pulled, stored and answered as "synced"',
+		async (_name, sent) => {
+			const { handle, storage, store } = setup();
+			const { status, body } = await handle(contractRequest(sent));
+			expect({ status, body }).toEqual(contractAnswer('synced'));
+			expect(await storage.inner.get(VERSION_KEY)).toBe(payload.version);
+			expect(JSON.parse((await storage.inner.get(rulesKey(payload.version))) ?? 'null')).toEqual(payload);
+			expect(store.version).toBe(payload.version);
+		},
+	);
+
+	test('the same rules again: answered as "unchanged", and nothing is written', async () => {
+		const { handle, storage } = setup();
+		await handle(contractRequest(rootNotify));
+		storage.state.writes = [];
+		const { status, body } = await handle(contractRequest(rootNotify));
+		expect({ status, body }).toEqual(contractAnswer('unchanged'));
+		expect(storage.state.writes).toEqual([]);
+	});
+
+	test('the default path is the contract’s', () => {
+		expect(DEFAULT_SYNC_PATH).toBe(notify.syncPath.default);
+	});
+
+	test('answers are JSON and never cached', async () => {
+		const { handle } = setup();
+		const { response } = await handle(contractRequest(rootNotify));
+		expect(response.headers.get('content-type')).toBe('application/json');
+		expect(response.headers.get('cache-control')).toBe('no-store');
+	});
+});
+
+describe('the signature', () => {
+	test.each([
+		['expired', NOW + 301_000],
+		['future', NOW - 301_000],
+	])('%s: 401, as the contract answers', async (name, now) => {
+		const { handle, storage } = setup({ now: () => now });
+		const { status, body } = await handle(contractRequest(rootNotify));
+		expect({ status, body }).toEqual(contractAnswer(name));
+		expect(storage.state.writes).toEqual([]);
+	});
+
+	test('300 seconds either way is still in the window', async () => {
+		for (const now of [NOW + 300_000, NOW - 300_000]) {
+			const { handle } = setup({ now: () => now });
+			expect((await handle(contractRequest(rootNotify))).status).toBe(200);
+		}
+	});
+
+	test('bad-signature: another secret, 401 as the contract answers', async () => {
+		const { handle } = setup({ secret: () => 'another-secret-that-is-long-enough-0123' });
+		const { status, body } = await handle(contractRequest(rootNotify));
+		expect({ status, body }).toEqual(contractAnswer('bad-signature'));
+	});
+
+	test('malformed: no signature headers, 401 as the contract answers', async () => {
+		const { handle } = setup();
+		const { status, body } = await handle(new Request(rootNotify.url, { method: 'POST', body: notify.body }));
+		expect({ status, body }).toEqual(contractAnswer('malformed'));
+	});
+
+	test('a notify sent again within the window is answered again, and changes nothing', async () => {
+		const { handle, storage } = setup();
+		expect((await handle(contractRequest(rootNotify))).status).toBe(200);
+		storage.state.writes = [];
+		const again = await handle(contractRequest(rootNotify));
+		expect(again.status).toBe(200);
+		expect(again.body).toMatchObject({ changed: false });
+		expect(storage.state.writes).toEqual([]);
+	});
+
+	test('a notify replayed after the window: expired', async () => {
+		let now = NOW;
+		const { handle } = setup({ now: () => now });
+		expect((await handle(contractRequest(rootNotify))).status).toBe(200);
+		now = NOW + 10 * 60_000;
+		expect((await handle(contractRequest(rootNotify))).body).toMatchObject({ signature: 'expired' });
+	});
+
+	test('a notify replayed to another site’s path: bad-signature', async () => {
+		const { handle } = setup();
+		// Signed for https://example.com/shop/_wpdoctor/redirect-sync, sent to a site at the root.
+		const replayed = contractRequest(shopNotify, `https://example.com${DEFAULT_SYNC_PATH}`);
+		expect((await handle(replayed)).body).toMatchObject({ signature: 'bad-signature' });
+	});
+
+	test('a notify replayed to another sync path: bad-signature', async () => {
+		const { handle } = setup();
+		const replayed = contractRequest(rootNotify, 'https://www.example.com/hooks/redirect-sync');
+		expect((await handle(replayed)).body).toMatchObject({ signature: 'bad-signature' });
+	});
+
+	test('a request signed for another method: bad-signature', async () => {
+		const { handle } = setup();
+		// Such as this site's own signed GET of the rules, replayed as a notify.
+		const request = await signedRequest(rootNotify.url, { signedMethod: 'GET', body: '' });
+		expect((await handle(request)).body).toMatchObject({ signature: 'bad-signature' });
+	});
+
+	test('a body changed after signing: bad-signature', async () => {
+		const { handle } = setup();
+		const changed = new Request(rootNotify.url, {
+			method: 'POST',
+			headers: rootNotify.headers,
+			body: '{"event":"redirects.changed","x":1}',
+		});
+		expect((await handle(changed)).body).toMatchObject({ signature: 'bad-signature' });
+	});
+
+	test('the query string is signed too', async () => {
+		const { handle } = setup();
+		const url = `${rootNotify.url}?a=1`;
+		const headers = await sign(
+			SECRET,
+			{ method: 'POST', path: `${DEFAULT_SYNC_PATH}?a=1`, body: notify.body },
+			notify.now,
+		);
+		const signed = new Request(url, { method: 'POST', headers: { ...headers }, body: notify.body });
+		expect((await handle(signed)).status).toBe(200);
+		const unsigned = new Request(url, { method: 'POST', headers: rootNotify.headers, body: notify.body });
+		expect((await handle(unsigned)).body).toMatchObject({ signature: 'bad-signature' });
+	});
+
+	test('the body is checked as bytes: a body that isn’t UTF-8 still verifies', async () => {
+		const { handle } = setup();
+		const body = new Uint8Array([0xff, 0xfe, 0x00, 0x7b]);
+		const headers = await sign(SECRET, { method: 'POST', path: DEFAULT_SYNC_PATH, body }, notify.now);
+		const request = new Request(rootNotify.url, { method: 'POST', headers: { ...headers }, body });
+		expect((await handle(request)).status).toBe(200);
+	});
+});
+
+describe('the method', () => {
+	test.each(['GET', 'PUT', 'DELETE'])('%s: 405, with Allow: POST, even when signed', async (method) => {
+		const { handle } = setup();
+		const { status, body, response } = await handle(await signedRequest(rootNotify.url, { method }));
+		expect(status).toBe(405);
+		expect(body).toEqual({ error: 'method', message: 'The sync route takes POST only.' });
+		expect(response.headers.get('allow')).toBe('POST');
+	});
+});
+
+describe('the secret', () => {
+	test.each([
+		['not set', undefined],
+		['empty', ''],
+	])('%s: 503, as the contract answers', async (_name, secret) => {
+		const { handle, fetches } = setup({ secret: () => secret });
+		const { status, body } = await handle(contractRequest(rootNotify));
+		expect({ status, body }).toEqual(contractAnswer('no-secret'));
+		expect(fetches).toBe(0);
+	});
+
+	test('shorter than 32 bytes: 503, and the message says why', async () => {
+		const { handle } = setup({ secret: () => 'x'.repeat(31) });
+		const { status, body } = await handle(contractRequest(rootNotify));
+		expect(status).toBe(503);
+		expect(body).toEqual({
+			error: 'no-secret',
+			message:
+				"This site's WPDOCTOR_SECRET is shorter than 32 bytes, so it isn't used: give it the secret WordPress has.",
+		});
+	});
+
+	test('is read on each request', async () => {
+		const env: { secret?: string } = {};
+		const { handle } = setup({ secret: () => env.secret });
+		expect((await handle(contractRequest(rootNotify))).status).toBe(503);
+		env.secret = SECRET;
+		expect((await handle(contractRequest(rootNotify))).status).toBe(200);
+	});
+});
+
+describe('WordPress', () => {
+	test('fails: 502 wordpress with its message, and nothing is written or used', async () => {
+		const failure = new WordPressError(
+			'http',
+			'WordPress answered 503 (wpdoctor_rules_unavailable) to the rules request.',
+			{ status: 503 },
+		);
+		const { handle, storage, store } = setup({ fetched: () => Promise.reject(failure) });
+		const { status, body } = await handle(contractRequest(rootNotify));
+		expect(status).toBe(502);
+		expect(body).toEqual({
+			error: 'wordpress',
+			message:
+				"The rules couldn't be pulled from WordPress: WordPress answered 503 (wpdoctor_rules_unavailable) to the rules request.",
+		});
+		expect(storage.state.writes).toEqual([]);
+		expect(store.version).toBeNull();
+	});
+
+	test('answers 304 to a request in full: 502 wordpress', async () => {
+		const { handle, storage } = setup({ fetched: () => Promise.resolve({ modified: false }) });
+		const { status, body } = await handle(contractRequest(rootNotify));
+		expect(status).toBe(502);
+		expect(body).toMatchObject({ error: 'wordpress' });
+		expect(storage.state.writes).toEqual([]);
+	});
+
+	test('is asked only after the signature passes', async () => {
+		const setUp = setup();
+		await setUp.handle(new Request(rootNotify.url, { method: 'POST', body: notify.body }));
+		expect(setUp.fetches).toBe(0);
+	});
+});
+
+describe('storage', () => {
+	test('can’t be made: 502 storage, before WordPress is asked', async () => {
+		const setUp = setup({ storage: () => Promise.reject(new Error('REDIS_URL is not set')) });
+		const { status, body } = await setUp.handle(contractRequest(rootNotify));
+		expect(status).toBe(502);
+		expect(body).toEqual({ error: 'storage', message: "The store couldn't be read: REDIS_URL is not set" });
+		expect(setUp.fetches).toBe(0);
+	});
+
+	test('can’t be read: 502 storage', async () => {
+		const setUp = setup();
+		setUp.storage.state.failing.add('get');
+		const { status, body } = await setUp.handle(contractRequest(rootNotify));
+		expect(status).toBe(502);
+		expect(body).toEqual({ error: 'storage', message: "The store couldn't be read: connection refused" });
+		expect(setUp.fetches).toBe(0);
+	});
+
+	test('can’t be written: 502 storage, and the rules aren’t used', async () => {
+		const { handle, storage, store } = setup();
+		storage.state.failing.add('set');
+		const { status, body } = await handle(contractRequest(rootNotify));
+		expect(status).toBe(502);
+		expect(body).toEqual({
+			error: 'storage',
+			message: 'The rules could not be written to storage (fake): connection refused',
+		});
+		expect(store.version).toBeNull();
+	});
+
+	test('hangs: 502 storage after 5 seconds', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		const { handle, storage } = setup();
+		storage.state.hanging = true;
+		const seen = { reading: false };
+		const get = storage.storage.get.bind(storage.storage);
+		storage.storage.get = (key) => {
+			seen.reading = true;
+			return get(key);
+		};
+		const answered = handle(contractRequest(rootNotify));
+		// Web Crypto checks the signature off the timer loop, so wait for the read to begin.
+		while (!seen.reading) {
+			await new Promise((resolve) => setImmediate(resolve));
+		}
+		await vi.advanceTimersByTimeAsync(STORAGE_TIMEOUT * 1000);
+		const { status, body } = await answered;
+		expect(status).toBe(502);
+		expect(body).toEqual({
+			error: 'storage',
+			message: "The store couldn't be read: Reading the version took longer than 5 seconds",
+		});
+	});
+
+	test('takes more than 5 seconds to make: 502 storage', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		const seen = { making: false };
+		const { handle } = setup({
+			storage: () => {
+				seen.making = true;
+				return new Promise(() => undefined);
+			},
+		});
+		const answered = handle(contractRequest(rootNotify));
+		while (!seen.making) {
+			await new Promise((resolve) => setImmediate(resolve));
+		}
+		await vi.advanceTimersByTimeAsync(STORAGE_TIMEOUT * 1000);
+		expect((await answered).body).toEqual({
+			error: 'storage',
+			message: "The store couldn't be read: Making the store took longer than 5 seconds",
+		});
+	});
+
+	test('the payload is written before the version key that points at it', async () => {
+		const { handle, storage } = setup();
+		await handle(contractRequest(rootNotify));
+		expect(storage.state.writes).toEqual([rulesKey(payload.version), VERSION_KEY]);
+	});
+
+	test('changed compares with the store’s version key, not this instance’s memory', async () => {
+		const older = await payloadOf([rule(1, '/a', '/b')], '2026-12-31T00:00:00Z');
+
+		// This instance holds an older version, but the store already has WordPress's.
+		const behind = setup();
+		behind.store.use(older);
+		await behind.storage.inner.set(rulesKey(payload.version), JSON.stringify(payload));
+		await behind.storage.inner.set(VERSION_KEY, payload.version);
+		expect((await behind.handle(contractRequest(rootNotify))).body).toMatchObject({ changed: false });
+		expect(behind.store.version).toBe(payload.version);
+
+		// This instance holds WordPress's version, but the store doesn't.
+		const empty = setup();
+		empty.store.use(payload);
+		expect((await empty.handle(contractRequest(rootNotify))).body).toMatchObject({ changed: true });
+		expect(await empty.storage.inner.get(VERSION_KEY)).toBe(payload.version);
+	});
+});
+
+describe('the rules', () => {
+	test('are used at once: this instance redirects with them', async () => {
+		const rules = [rule(1, '/old', '/new')];
+		const { handle, store } = setup({
+			fetched: async () => ({ modified: true, payload: await payloadOf(rules) }),
+		});
+		await handle(contractRequest(rootNotify));
+		const index = await store.index(background);
+		expect(index === null ? null : matchRule(index, '/old')?.location).toBe('/new');
+	});
+
+	test('uncompilable IDs are ascending, each once', async () => {
+		const possessive = '^/a.*+$';
+		const rules = [
+			rule(9, possessive, '/x', true),
+			rule(3, possessive, '/x', true),
+			rule(9, possessive, '/y', true),
+			rule(5, '/fine', '/x'),
+		];
+		const { handle } = setup({ fetched: async () => ({ modified: true, payload: await payloadOf(rules) }) });
+		const { body } = await handle(contractRequest(rootNotify));
+		expect(body).toMatchObject({ count: 4, uncompilable: [3, 9] });
+	});
+});
+
+describe('old versions', () => {
+	test('are deleted after the answer, keeping the one in use', async () => {
+		const { handle, storage } = setup();
+		const old = await payloadOf([rule(1, '/a', '/b')], '2026-12-30T00:00:00Z');
+		await storage.inner.set(rulesKey(old.version), JSON.stringify(old));
+		await storage.inner.set(VERSION_KEY, old.version);
+		await storage.inner.set('redirect-sync:rules:leftover', '{}');
+		await storage.inner.set('other:key', 'kept');
+
+		await handle(contractRequest(rootNotify));
+		expect((await storage.inner.list('')).sort()).toEqual([rulesKey(payload.version), 'other:key', VERSION_KEY].sort());
+	});
+
+	test('a version another sync pointed the key at meanwhile is kept', async () => {
+		const newer = await payloadOf([rule(1, '/a', '/c')], '2027-01-01T00:10:00Z');
+		const { storage, inner } = fakeStorage();
+		// A later sync writes its version just after this one wrote its own.
+		const racing: Storage = {
+			...storage,
+			set: async (key, value) => {
+				await storage.set(key, value);
+				if (key === VERSION_KEY && value === payload.version) {
+					await inner.set(rulesKey(newer.version), JSON.stringify(newer));
+					await inner.set(VERSION_KEY, newer.version);
+				}
+			},
+		};
+		const handler = createSyncHandler({
+			secret: () => SECRET,
+			storage: () => Promise.resolve(racing),
+			fetchRules: () => Promise.resolve({ modified: true, payload }),
+			store: createRedirectStore({
+				storage: () => Promise.resolve(racing),
+				fetchRules: () => Promise.reject(new Error()),
+			}),
+			now: () => NOW,
+		});
+		expect((await handler(contractRequest(rootNotify), background)).status).toBe(200);
+		await Promise.all(pending);
+		expect((await inner.list('redirect-sync:rules:')).sort()).toEqual(
+			[rulesKey(payload.version), rulesKey(newer.version)].sort(),
+		);
+	});
+
+	test('a cleanup that fails is only a warning: the answer is still 200', async () => {
+		const { handle, storage } = setup();
+		storage.state.failing.add('list');
+		const { status } = await handle(contractRequest(rootNotify));
+		expect(status).toBe(200);
+		expect(warnings).toEqual([
+			"Old versions of the rules couldn't be deleted from the store (fake): connection refused",
+		]);
+	});
+
+	test('warnings go to console.warn by default', async () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+		const storage = fakeStorage();
+		storage.state.failing.add('delete');
+		await storage.inner.set('redirect-sync:rules:leftover', '{}');
+		const handler = createSyncHandler({
+			secret: () => SECRET,
+			storage: () => Promise.resolve(storage.storage),
+			fetchRules: () => Promise.resolve({ modified: true, payload }),
+			store: createRedirectStore({
+				storage: () => Promise.resolve(storage.storage),
+				fetchRules: () => Promise.reject(new Error()),
+			}),
+			now: () => NOW,
+		});
+		await handler(contractRequest(rootNotify), background);
+		await Promise.all(pending);
+		expect(warn).toHaveBeenCalledWith(
+			"[redirect-sync] Old versions of the rules couldn't be deleted from the store (fake): connection refused",
+		);
+		warn.mockRestore();
+	});
+});
+
+test('the time defaults to the clock', async () => {
+	vi.useFakeTimers({ now: NOW + 1000, toFake: ['Date'] });
+	const storage = fakeStorage();
+	const handler = createSyncHandler({
+		secret: () => SECRET,
+		storage: () => Promise.resolve(storage.storage),
+		fetchRules: () => Promise.resolve({ modified: true, payload }),
+		store: createRedirectStore({
+			storage: () => Promise.resolve(storage.storage),
+			fetchRules: () => Promise.reject(new Error()),
+		}),
+	});
+	expect((await handler(contractRequest(rootNotify), background)).status).toBe(200);
+	vi.setSystemTime(NOW + 301_000);
+	expect((await handler(contractRequest(rootNotify), background)).status).toBe(401);
+});
+
+test('a signed header name is matched without regard to case', async () => {
+	const { handle } = setup();
+	const request = new Request(rootNotify.url, {
+		method: 'POST',
+		headers: {
+			[TIMESTAMP_HEADER.toLowerCase()]: rootNotify.headers[TIMESTAMP_HEADER as keyof typeof rootNotify.headers],
+			[SIGNATURE_HEADER.toUpperCase()]: rootNotify.headers[SIGNATURE_HEADER as keyof typeof rootNotify.headers],
+		},
+		body: notify.body,
+	});
+	expect((await handle(request)).status).toBe(200);
+});

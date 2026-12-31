@@ -1,9 +1,10 @@
 ---
 // Imports both packed packages the way a site would: runs the matcher on a made-up rule, signs
-// and verifies a request with the core's Web Crypto signing, and makes a store with the module a
-// storage descriptor names, as the server bundle will.
+// and verifies a request with the core's Web Crypto signing, makes a store with a storage module,
+// and asks the runtime module, which reads the integration's settings, whether a URL redirects.
 import { SIGNATURE_HEADER, TIMESTAMP_HEADER, sign, verify } from '@wpdoctor/astro-wp-core';
-import { compileRules, matchRule, memory } from '@wpdoctor/astro-redirect-sync';
+import { compileRules, matchRule } from '@wpdoctor/astro-redirect-sync/matcher';
+import { isRedirected } from '@wpdoctor/astro-redirect-sync/runtime';
 import createMemory from '@wpdoctor/astro-redirect-sync/storage/memory';
 
 const index = compileRules([
@@ -30,9 +31,11 @@ const signed = await verify(secret, {
 	signature: headers[SIGNATURE_HEADER],
 });
 
-const storage = await createMemory(memory().config ?? {}, { env: () => undefined });
+const storage = await createMemory({}, { env: () => undefined });
 await storage.set('redirect-sync:version', 'abc');
 const stored = `${storage.name} ${String(await storage.get('redirect-sync:version'))}`;
+
+const redirected = await isRedirected('/old-page/', { locals: Astro.locals });
 ---
 
 <html lang="en">
@@ -44,5 +47,6 @@ const stored = `${storage.name} ${String(await storage.get('redirect-sync:versio
 		<p id="result">{match ? `${match.status} ${match.location}` : 'no match'}</p>
 		<p id="signature">{signed}</p>
 		<p id="storage">{stored}</p>
+		<p id="redirected">{String(redirected)}</p>
 	</body>
 </html>

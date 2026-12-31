@@ -1,10 +1,12 @@
 /**
  * @wpdoctor/astro-redirect-sync
  *
- * Applies the WordPress Redirection plugin's rules in Astro middleware.
- * The integration arrives in Phase 3; the matcher and the `storage` option's values are here now.
+ * Applies the WordPress Redirection plugin's rules in an Astro site, kept in sync by the WPDoctor
+ * Astro Headless Bridge plugin. This module is for `astro.config.mjs`: the integration and the
+ * `storage` option's values. The redirects themselves are in `@wpdoctor/astro-redirect-sync/runtime`;
+ * the matcher, which needs no Astro, is in `@wpdoctor/astro-redirect-sync/matcher`.
  */
-export * from './matcher/index.js';
+export { default, type RedirectSyncOptions } from './integration/index.js';
 export {
 	DEFAULT_BLOBS_STORE,
 	MAX_KEY_PREFIX_LENGTH,
@@ -21,3 +23,5 @@ export {
 	type UpstashOptions,
 } from './storage/descriptors.js';
 export type { StorageContext, StorageDescriptor, StorageFactory } from './storage/descriptor.js';
+export { DEFAULT_SYNC_PATH, SECRET_VARIABLE } from './runtime/sync.js';
+export type { ExcludePattern } from './runtime/settings.js';

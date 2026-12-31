@@ -1,0 +1,344 @@
+// Builds the fixture sites in test/fixtures with the integration as built (dist/, so `pnpm build`
+// first), serves them with the Node adapter, and checks what they answer. A fake WordPress gives
+// the rules.
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import { createRequire } from 'node:module';
+import { createServer as createNetServer, type AddressInfo } from 'node:net';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { sign } from '@wpdoctor/astro-wp-core';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import type { RedirectRule } from '../src/matcher/index.js';
+import { rulesVersion, type RulesPayload } from '../src/wordpress.js';
+
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 120_000 });
+
+const ASTRO = join(dirname(createRequire(import.meta.url).resolve('astro/package.json')), 'bin/astro.mjs');
+const FIXTURES = fileURLToPath(new URL('fixtures/', import.meta.url));
+const SECRET = 'fixture-secret-0123456789abcdef0123456789';
+const BODY = '{"event":"redirects.changed"}';
+
+function rule(id: number, source: string, target: string, regex = false): RedirectRule {
+	return {
+		id,
+		source,
+		key: regex ? 'regex' : source,
+		target,
+		status: 301,
+		regex,
+		ignoreCase: false,
+		ignoreTrailing: false,
+		query: 'exact',
+	};
+}
+
+const RULES = [
+	rule(1, '/old-page', '/new-page'),
+	rule(2, '/amp', '"<>"'),
+	rule(3, '^/_astro/(.*)$', '/assets/$1', true),
+	rule(4, '^/_wpdoctor/(.*)$', '/elsewhere', true),
+	rule(5, '/kept/old-page', '/elsewhere'),
+	rule(6, '^/shop/(.*)$', '/store/$1', true),
+	rule(7, '/gated', '/elsewhere'),
+	rule(8, '^/feed/.*+$', '/rss', true),
+];
+
+async function payloadOf(rules: RedirectRule[], generatedAt: string): Promise<RulesPayload> {
+	return {
+		schema: 1,
+		version: await rulesVersion(rules),
+		generatedAt,
+		rules,
+		skipped: { total: 0, byReason: { condition: 0, action: 0, code: 0, 'empty-target': 0 } },
+	};
+}
+
+/** A WordPress whose rules endpoint answers with `current`. */
+const wordpress = { current: undefined as RulesPayload | undefined, url: '', server: undefined as Server | undefined };
+
+const servers: ChildProcess[] = [];
+
+beforeAll(async () => {
+	wordpress.current = await payloadOf(RULES, '2027-01-01T00:00:00Z');
+	const server = createServer((request, response) => {
+		if (request.url === '/wp-json/wpdoctor/v1/redirects' && request.headers['x-wpdoctor-signature'] !== undefined) {
+			response.writeHead(200, { 'content-type': 'application/json' });
+			response.end(JSON.stringify(wordpress.current));
+			return;
+		}
+		response.writeHead(401, { 'content-type': 'application/json' });
+		response.end('{"code":"rest_forbidden","message":"Unsigned","data":{"status":401}}');
+	});
+	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+	wordpress.server = server;
+	wordpress.url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+});
+
+afterAll(async () => {
+	for (const child of servers) {
+		child.kill();
+	}
+	await new Promise((resolve) => wordpress.server?.close(resolve));
+});
+
+/** The environment for a child: without Vitest's NODE_ENV, which would change how Astro builds. */
+function childEnv(env: Record<string, string>): NodeJS.ProcessEnv {
+	const inherited = { ...process.env };
+	delete inherited.NODE_ENV;
+	return { ...inherited, ASTRO_TELEMETRY_DISABLED: '1', FIXTURE_WORDPRESS_URL: wordpress.url, ...env };
+}
+
+/** Runs `astro build` on a fixture, and gives its exit code and output. */
+function build(fixture: string, env: Record<string, string> = {}): Promise<{ code: number; output: string }> {
+	return new Promise((resolve) => {
+		execFile(
+			process.execPath,
+			[ASTRO, 'build', '--root', join(FIXTURES, fixture)],
+			{ env: childEnv(env), maxBuffer: 16 * 1024 * 1024 },
+			(error, stdout, stderr) => {
+				resolve({ code: error === null ? 0 : Number(error.code ?? 1), output: `${stdout}${stderr}` });
+			},
+		);
+	});
+}
+
+function freePort(): Promise<number> {
+	return new Promise((resolve) => {
+		const probe = createNetServer();
+		probe.listen(0, '127.0.0.1', () => {
+			const { port } = probe.address() as AddressInfo;
+			probe.close(() => {
+				resolve(port);
+			});
+		});
+	});
+}
+
+/** Serves a built fixture with the Node adapter's standalone server, and gives its address. */
+async function serve(fixture: string, env: Record<string, string> = {}): Promise<string> {
+	const port = await freePort();
+	const child = spawn(process.execPath, [join(FIXTURES, fixture, 'dist/server/entry.mjs')], {
+		env: childEnv({ HOST: '127.0.0.1', PORT: String(port), ...env }),
+		stdio: 'ignore',
+	});
+	servers.push(child);
+	const url = `http://127.0.0.1:${String(port)}`;
+	for (let attempt = 0; attempt < 100; attempt += 1) {
+		try {
+			await fetch(url);
+			return url;
+		} catch {
+			await new Promise((resolve) => setTimeout(resolve, 100));
+		}
+	}
+	throw new Error(`The ${fixture} fixture didn't start`);
+}
+
+function get(url: string): Promise<Response> {
+	return fetch(url, { redirect: 'manual' });
+}
+
+/** A notify, signed for the path of `url` as the plugin signs it. */
+async function notify(url: string, secret = SECRET): Promise<Response> {
+	const headers = await sign(secret, { method: 'POST', path: new URL(url).pathname, body: BODY });
+	return fetch(url, {
+		method: 'POST',
+		redirect: 'manual',
+		headers: { 'content-type': 'application/json', ...headers },
+		body: BODY,
+	});
+}
+
+async function expectBuilt(fixture: string, env: Record<string, string> = {}): Promise<string> {
+	const { code, output } = await build(fixture, env);
+	if (code !== 0) {
+		throw new Error(`The ${fixture} fixture didn't build:\n${output}`);
+	}
+	return output;
+}
+
+describe('server output', () => {
+	let site = '';
+
+	beforeAll(async () => {
+		await expectBuilt('server');
+		site = await serve('server', { WPDOCTOR_SECRET: SECRET });
+	});
+
+	test('a request a rule matches is redirected before the site, with X-Redirect-By', async () => {
+		const response = await get(`${site}/old-page`);
+		expect(response.status).toBe(301);
+		expect(response.headers.get('location')).toBe('/new-page');
+		expect(response.headers.get('x-redirect-by')).toBe('redirection');
+	});
+
+	test('a target WordPress cleans to nothing: the status, with an empty Location', async () => {
+		const response = await get(`${site}/amp`);
+		expect(response.status).toBe(301);
+		expect(response.headers.get('location')).toBe('');
+	});
+
+	test('pages are served, and the runtime module works in them', async () => {
+		const response = await get(`${site}/`);
+		expect(response.status).toBe(200);
+		const html = await response.text();
+		expect(html).toContain('<p id="home">home</p>');
+		expect(html).toContain('<p id="redirected">true</p>');
+	});
+
+	test('Astro’s own paths and the site’s exclude are left alone', async () => {
+		expect((await get(`${site}/_astro/app.js`)).status).toBe(404);
+		expect((await get(`${site}/kept/old-page`)).status).toBe(404);
+		expect((await get(`${site}/kept`)).status).toBe(200);
+	});
+
+	test('the sync route: signed notifies pull the rules, and the middleware uses them next', async () => {
+		const unchanged = await notify(`${site}/_wpdoctor/redirect-sync`);
+		expect(unchanged.status).toBe(200);
+		expect(await unchanged.json()).toEqual({
+			version: wordpress.current?.version,
+			count: RULES.length,
+			changed: false,
+			uncompilable: [8],
+		});
+
+		const rules = [rule(1, '/old-page', '/newer-page'), ...RULES.slice(1)];
+		const previous = wordpress.current;
+		wordpress.current = await payloadOf(rules, '2027-01-01T00:05:00Z');
+		try {
+			const changed = await notify(`${site}/_wpdoctor/redirect-sync`);
+			expect(await changed.json()).toMatchObject({ version: wordpress.current.version, changed: true });
+			expect((await get(`${site}/old-page`)).headers.get('location')).toBe('/newer-page');
+		} finally {
+			wordpress.current = previous;
+			await notify(`${site}/_wpdoctor/redirect-sync`);
+		}
+	});
+
+	test('the sync route refuses what isn’t a signed POST', async () => {
+		const unsigned = await fetch(`${site}/_wpdoctor/redirect-sync`, { method: 'POST', body: BODY });
+		expect(unsigned.status).toBe(401);
+		expect(await unsigned.json()).toMatchObject({ error: 'signature', signature: 'malformed' });
+		expect((await notify(`${site}/_wpdoctor/redirect-sync`, 'another-secret-0123456789abcdef0123')).status).toBe(401);
+		const read = await get(`${site}/_wpdoctor/redirect-sync`);
+		expect(read.status).toBe(405);
+		expect(read.headers.get('allow')).toBe('POST');
+	});
+
+	test('without WPDOCTOR_SECRET the site still serves, and the sync route answers 503', async () => {
+		const unconfigured = await serve('server');
+		const answer = await notify(`${unconfigured}/_wpdoctor/redirect-sync`);
+		expect(answer.status).toBe(503);
+		expect(await answer.json()).toEqual({
+			error: 'no-secret',
+			message: 'This site has no WPDOCTOR_SECRET to check the signature with.',
+		});
+		expect((await get(`${unconfigured}/kept`)).status).toBe(200);
+		// It can't ask WordPress, so nothing redirects.
+		expect((await get(`${unconfigured}/old-page`)).status).toBe(404);
+	});
+});
+
+describe('middleware: false, with redirectMiddleware() in the site’s own sequence()', () => {
+	let site = '';
+
+	beforeAll(async () => {
+		await expectBuilt('own-middleware');
+		site = await serve('own-middleware', { WPDOCTOR_SECRET: SECRET });
+	});
+
+	test('the site’s middleware redirects, with its transformLocation and the integration’s redirectBy', async () => {
+		const response = await get(`${site}/old-page`);
+		expect(response.status).toBe(301);
+		expect(response.headers.get('location')).toBe('https://www.example.com/new-page');
+		expect(response.headers.get('x-redirect-by')).toBe('fixture');
+	});
+
+	test('in the order the site placed it: its gate first', async () => {
+		expect((await get(`${site}/gated`)).status).toBe(403);
+	});
+
+	test('the sync route is still there', async () => {
+		expect((await notify(`${site}/_wpdoctor/redirect-sync`)).status).toBe(200);
+	});
+});
+
+describe('a base, trailingSlash: always, and a sync path of its own', () => {
+	let site = '';
+
+	beforeAll(async () => {
+		await expectBuilt('paths');
+		site = await serve('paths', { WPDOCTOR_SECRET: SECRET });
+	});
+
+	test('the sync route answers at the base and sync path exactly, signed for that path', async () => {
+		const answer = await notify(`${site}/shop/hooks/redirect-sync.json`);
+		expect(answer.status).toBe(200);
+		expect(await answer.json()).toMatchObject({ count: RULES.length });
+	});
+
+	test('rules are matched against the path as requested, the base included', async () => {
+		const response = await get(`${site}/shop/hat/`);
+		expect(response.status).toBe(301);
+		expect(response.headers.get('location')).toBe('/store/hat/');
+	});
+});
+
+describe('options', () => {
+	test('valid options build', async () => {
+		await expectBuilt('options', {
+			FIXTURE_OPTIONS: JSON.stringify({ wordpressUrl: 'https://cms.example.com', syncPath: '/sync' }),
+		});
+	});
+
+	test.each([
+		[
+			'no wordpressUrl',
+			{},
+			'redirectSync() options: wordpressUrl: wordpressUrl is the address of the WordPress site, starting with https:// or http://, without a user name or password.',
+		],
+		[
+			'a sync path with a trailing slash',
+			{ wordpressUrl: 'https://cms.example.com', syncPath: '/sync/' },
+			'syncPath: syncPath is "/" and one or more segments',
+		],
+		['an option that doesn’t exist', { wordpressUrl: 'https://cms.example.com', checkIntervall: 30 }, 'checkIntervall'],
+	])('%s: the build stops, saying what is wrong', async (_name, options, message) => {
+		const { code, output } = await build('options', { FIXTURE_OPTIONS: JSON.stringify(options) });
+		expect(code).not.toBe(0);
+		expect(output).toContain(message);
+	});
+
+	test('trailingSlash: always with a sync path Astro can’t answer without the slash: the build stops', async () => {
+		const { code, output } = await build('options', {
+			FIXTURE_OPTIONS: JSON.stringify({ wordpressUrl: 'https://cms.example.com' }),
+			FIXTURE_TRAILING_SLASH: 'always',
+		});
+		expect(code).not.toBe(0);
+		expect(output).toContain("with trailingSlash: 'always', Astro answers /_wpdoctor/redirect-sync only at");
+	});
+});
+
+describe('static output: no adapter', () => {
+	let output = '';
+
+	beforeAll(async () => {
+		output = await expectBuilt('static', { WPDOCTOR_SECRET: SECRET });
+	});
+
+	test('it builds, and warns that redirects need on-demand rendering', () => {
+		expect(output).toContain('Redirects need on-demand rendering: add an adapter');
+	});
+
+	test('the runtime module works in prerendered pages, with the rules read at build time', () => {
+		const html = readFileSync(join(FIXTURES, 'static/dist/index.html'), 'utf8');
+		expect(html).toContain('<p id="old">301 /new-page</p>');
+		expect(html).toContain('<p id="page">false</p>');
+	});
+
+	test('no sync route is built', () => {
+		expect(existsSync(join(FIXTURES, 'static/dist/_wpdoctor'))).toBe(false);
+	});
+});

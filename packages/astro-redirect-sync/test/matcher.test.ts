@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { compileRules, hasRule, matchRule, sanitizeLocation, type RedirectRule } from '../src/index.js';
+import { compileRules, hasRule, matchRule, sanitizeLocation, type RedirectRule } from '../src/matcher/index.js';
 import { lookupKey } from '../src/matcher/path.js';
 import {
 	buildQueryString,

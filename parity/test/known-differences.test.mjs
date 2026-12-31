@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { compileRules, matchRule } from '../../packages/astro-redirect-sync/src/index.ts';
+import { compileRules, matchRule } from '../../packages/astro-redirect-sync/src/matcher/index.ts';
 import { classifyDifferences, compareVersions, knownDifferencesFor } from '../lib/known-differences.mjs';
 
 describe('versions', () => {
