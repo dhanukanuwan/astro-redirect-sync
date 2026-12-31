@@ -183,3 +183,52 @@ jobs:
             parity/out/differences.json
             parity/out/php-results.txt
           if-no-files-found: ignore
+
+  astro-add:
+    # `astro add @wpdoctor/astro-redirect-sync` in a fresh site, with the packages published to a
+    # local registry (Verdaccio, in Docker) first; the site it configures must build and sync.
+    name: astro add (local registry)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: astro add, from Verdaccio
+        run: pnpm astro-add
+
+  e2e:
+    # An example site against WordPress with Redirection and the WPDoctor plugin, in wp-env: rules
+    # changed through Redirection's REST API must reach the site (e2e/run.mjs). The plugin comes
+    # from its repository, which the CROSS_REPO_READ_TOKEN secret can read while it is private;
+    # secrets are not available to pull requests from forks.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    name: e2e (${{ matrix.site }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        site: [node, cloudflare]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      # For the plugin's zip, while it has no release: its build runs Composer.
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+          tools: composer:v2
+      - run: pnpm install --frozen-lockfile
+      - name: The WordPress plugin (latest release, or main)
+        run: pnpm e2e:plugin
+        env:
+          GH_TOKEN: ${{ secrets.CROSS_REPO_READ_TOKEN }}
+      - name: e2e suite
+        run: pnpm e2e ${{ matrix.site }}

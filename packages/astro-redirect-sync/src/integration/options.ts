@@ -4,7 +4,7 @@
  */
 import { z } from 'astro/zod';
 import { DEFAULT_REDIRECT_BY, isExcludePattern, isRedirectBy } from '../runtime/middleware.js';
-import type { ExcludePattern } from '../runtime/settings.js';
+import { isWordPressUrl, type ExcludePattern } from '../runtime/settings.js';
 import { DEFAULT_CHECK_INTERVAL } from '../runtime/store.js';
 import { DEFAULT_SYNC_PATH } from '../runtime/sync.js';
 import type { StorageDescriptor } from '../storage/descriptor.js';
@@ -25,8 +25,11 @@ export function isSyncPath(value: string): boolean {
 }
 
 export interface RedirectSyncOptions {
-	/** The WordPress site's address, such as `https://cms.example.com`. */
-	wordpressUrl: string;
+	/**
+	 * The WordPress site's address, such as `https://cms.example.com`. Default: the server
+	 * environment variable `WPDOCTOR_WORDPRESS_URL`, read at runtime.
+	 */
+	wordpressUrl?: string | undefined;
 	/**
 	 * The REST API's root, when it isn't `{wordpressUrl}/wp-json/`: for example
 	 * `https://cms.example.com/?rest_route=/` for a site without pretty permalinks.
@@ -64,7 +67,7 @@ export interface RedirectSyncOptions {
 
 /** The options with their defaults filled in. */
 export interface ResolvedOptions {
-	wordpressUrl: string;
+	wordpressUrl: string | undefined;
 	restUrl: string | undefined;
 	storage: StorageDescriptor;
 	syncPath: string;
@@ -109,21 +112,11 @@ function isDescriptor(value: unknown): value is StorageDescriptor {
 /** An http or https URL without credentials, which would be written into the server bundle. */
 function webUrl(name: string) {
 	const message = `${name} is the address of the WordPress site, starting with https:// or http://, without a user name or password`;
-	return z.string({ error: message }).refine(
-		(value) => {
-			try {
-				const url = new URL(value);
-				return (url.protocol === 'https:' || url.protocol === 'http:') && url.username === '' && url.password === '';
-			} catch {
-				return false;
-			}
-		},
-		{ error: message },
-	);
+	return z.string({ error: message }).refine(isWordPressUrl, { error: message });
 }
 
 const schema = z.strictObject({
-	wordpressUrl: webUrl('wordpressUrl'),
+	wordpressUrl: webUrl('wordpressUrl').optional(),
 	restUrl: webUrl('restUrl').optional(),
 	storage: z
 		.custom<StorageDescriptor>(isDescriptor, {

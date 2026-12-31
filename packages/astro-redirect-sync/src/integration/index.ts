@@ -3,11 +3,11 @@
  * middleware, and writes what the server bundle needs into a virtual module.
  */
 import { createRequire } from 'node:module';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AstroConfig, AstroIntegration } from 'astro';
 import { envField } from 'astro/config';
-import { toExclusion, type RuntimeSettings } from '../runtime/settings.js';
+import { WORDPRESS_URL_VARIABLE, toExclusion, type RuntimeSettings } from '../runtime/settings.js';
 import { SECRET_VARIABLE } from '../runtime/sync.js';
 import type { StorageDescriptor } from '../storage/descriptor.js';
 import { resolveOptions, type RedirectSyncOptions, type ResolvedOptions } from './options.js';
@@ -21,6 +21,23 @@ const RESOLVED_CONFIG = `\0${VIRTUAL_CONFIG}`;
 
 /** A path whose last segment has a file extension, as Astro tells files from pages. */
 const WITH_FILE_EXTENSION = /\/[^/]+\.\w+$/;
+
+/**
+ * The site's 404 page, as the component path Astro gives `astro:route:setup`, relative to the
+ * root: `404.astro`, `404.md` or another page type, or `404/index.*`, in the pages folder.
+ */
+export function isNotFoundPage(component: string, pagesDir: string): boolean {
+	if (!component.startsWith(pagesDir)) {
+		return false;
+	}
+	return /^404(?:\/index)?\.\w+$/.test(component.slice(pagesDir.length));
+}
+
+/** The pages folder relative to the root, with forward slashes and a trailing one. */
+export function pagesFolder(config: Pick<AstroConfig, 'root' | 'srcDir'>): string {
+	const folder = relative(fileURLToPath(config.root), fileURLToPath(new URL('pages/', config.srcDir)));
+	return `${folder.split('\\').join('/')}/`;
+}
 
 /** This module's own folder's files, which Astro imports by path. */
 function own(file: string): string {
@@ -113,10 +130,14 @@ export function virtualModule(settings: RuntimeSettings, descriptor: StorageDesc
  *
  * @throws {TypeError} When an option is invalid, naming each and what it takes.
  */
-export default function redirectSync(options: RedirectSyncOptions): AstroIntegration {
+export default function redirectSync(options: RedirectSyncOptions = {}): AstroIntegration {
 	const resolved = resolveOptions(options);
 	let settings: RuntimeSettings | undefined;
 	let root: URL | undefined;
+	/** The pages folder, once the route and middleware are added: only then is a 404 page changed. */
+	let pagesDir: string | undefined;
+	/** The 404 pages already reported: Astro sets routes up more than once in a build. */
+	const reported = new Set<string>();
 
 	const plugin = {
 		name: PACKAGE,
@@ -139,10 +160,22 @@ export default function redirectSync(options: RedirectSyncOptions): AstroIntegra
 		hooks: {
 			'astro:config:setup'({ config, updateConfig, addMiddleware, injectRoute }) {
 				updateConfig({
-					// Optional, so a site without it still builds; its sync route then answers 503.
 					env: {
 						schema: {
+							// Optional, so a site without it still builds; its sync route then answers 503.
 							[SECRET_VARIABLE]: envField.string({ context: 'server', access: 'secret', optional: true }),
+							// Without the option, the address comes from the environment at runtime:
+							// `secret` is what makes Astro read a variable then, not at build time.
+							// Without either, the sync route answers 502 and nothing is redirected.
+							...(resolved.wordpressUrl === undefined
+								? {
+										[WORDPRESS_URL_VARIABLE]: envField.string({
+											context: 'server',
+											access: 'secret',
+											optional: true,
+										}),
+									}
+								: {}),
 						},
 					},
 					// The runtime imports astro:* modules, which only work bundled.
@@ -162,6 +195,23 @@ export default function redirectSync(options: RedirectSyncOptions): AstroIntegra
 				if (resolved.middleware === 'pre') {
 					addMiddleware({ order: 'pre', entrypoint: own('./middleware.js') });
 				}
+				pagesDir = pagesFolder(config);
+			},
+			'astro:route:setup'({ route, logger }) {
+				// A request that no page answers gets the 404 page. A prerendered one is served as a
+				// file, without the middleware, so the paths WordPress redirects most, pages that are
+				// gone, would never be redirected. Whether or not middleware: false.
+				if (pagesDir === undefined || route.prerender === false || !isNotFoundPage(route.component, pagesDir)) {
+					return;
+				}
+				route.prerender = false;
+				if (reported.has(route.component)) {
+					return;
+				}
+				reported.add(route.component);
+				logger.info(
+					`${route.component} is rendered on demand, so that redirects also reach paths no page answers: a prerendered 404 page is served without middleware.`,
+				);
 			},
 			'astro:config:done'({ config, buildOutput, logger }) {
 				root = config.root;

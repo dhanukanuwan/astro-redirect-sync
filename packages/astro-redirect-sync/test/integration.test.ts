@@ -30,6 +30,14 @@ describe('options', () => {
 		});
 	});
 
+	test.each([
+		['no options at all, as astro add writes it', undefined],
+		['no wordpressUrl', {}],
+	])('%s: the address comes from WPDOCTOR_WORDPRESS_URL at runtime', (_name, options) => {
+		expect(resolveOptions(options)).toEqual({ ...resolveOptions(URL_OPTIONS), wordpressUrl: undefined });
+		expect(() => redirectSync()).not.toThrow();
+	});
+
 	test('every option, given', () => {
 		const options = {
 			wordpressUrl: 'http://localhost:8888/cms',
@@ -65,8 +73,6 @@ describe('options', () => {
 	);
 
 	test.each([
-		['no options at all', undefined, 'wordpressUrl: wordpressUrl is the address of the WordPress site'],
-		['no wordpressUrl', {}, 'wordpressUrl: wordpressUrl is the address of the WordPress site'],
 		[
 			'a wordpressUrl that isn’t a URL',
 			{ wordpressUrl: 'cms.example.com' },
@@ -133,7 +139,7 @@ describe('options', () => {
 	});
 
 	test('every problem is named at once', () => {
-		expect(() => resolveOptions({ syncPath: '/x/', checkInterval: -1 })).toThrow(
+		expect(() => resolveOptions({ wordpressUrl: 'x', syncPath: '/x/', checkInterval: -1 })).toThrow(
 			/^redirectSync\(\) options: wordpressUrl: .*; syncPath: .*; checkInterval: .*\.$/,
 		);
 	});
@@ -155,6 +161,7 @@ describe('options', () => {
 function config(overrides: Partial<AstroConfig> = {}): AstroConfig {
 	return {
 		root: new URL('file:///site/'),
+		srcDir: new URL('file:///site/src/'),
 		base: '/',
 		trailingSlash: 'ignore',
 		build: { assets: '_astro' },
@@ -180,9 +187,14 @@ function run(
 	const routes: unknown[] = [];
 	const middleware: unknown[] = [];
 	const warnings: string[] = [];
+	const infos: string[] = [];
 	const setup = integration.hooks['astro:config:setup'];
 	const done = integration.hooks['astro:config:done'];
-	const logger = { warn: (text: string) => warnings.push(text) } as unknown as AstroIntegrationLogger;
+	const routeSetup = integration.hooks['astro:route:setup'];
+	const logger = {
+		warn: (text: string) => warnings.push(text),
+		info: (text: string) => infos.push(text),
+	} as unknown as AstroIntegrationLogger;
 	const hooks = {
 		setup: () =>
 			setup?.({
@@ -193,6 +205,15 @@ function run(
 				logger,
 			} as unknown as HookParameters<'astro:config:setup'>),
 		done: () => done?.({ config: astroConfig, buildOutput, logger } as unknown as HookParameters<'astro:config:done'>),
+		/** Runs astro:route:setup on a route, and gives its prerender option afterwards. */
+		route: async (component: string, prerender?: boolean) => {
+			const route: { component: string; prerender?: boolean } = { component };
+			if (prerender !== undefined) {
+				route.prerender = prerender;
+			}
+			await routeSetup?.({ route, logger });
+			return route.prerender;
+		},
 	};
 	const plugin = () => {
 		const vite = updates[0]?.vite as { plugins: Plugin[] } | undefined;
@@ -202,7 +223,7 @@ function run(
 		}
 		return found;
 	};
-	return { integration, hooks, updates, routes, middleware, warnings, plugin };
+	return { integration, hooks, updates, routes, middleware, warnings, infos, plugin };
 }
 
 describe('astro:config:setup', () => {
@@ -218,6 +239,20 @@ describe('astro:config:setup', () => {
 			optional: true,
 		});
 		expect(update.vite.ssr).toEqual({ noExternal: ['@wpdoctor/astro-redirect-sync', '@wpdoctor/astro-wp-core'] });
+		expect(update.env.schema).not.toHaveProperty('WPDOCTOR_WORDPRESS_URL');
+	});
+
+	test('without wordpressUrl: declares WPDOCTOR_WORDPRESS_URL as an optional server secret, read at runtime', async () => {
+		const { hooks, updates } = run({});
+		await hooks.setup();
+		const [update] = updates as [{ env: { schema: Record<string, unknown> } }];
+		expect(Object.keys(update.env.schema)).toEqual(['WPDOCTOR_SECRET', 'WPDOCTOR_WORDPRESS_URL']);
+		expect(update.env.schema.WPDOCTOR_WORDPRESS_URL).toEqual({
+			type: 'string',
+			context: 'server',
+			access: 'secret',
+			optional: true,
+		});
 	});
 
 	test('injects the sync route at syncPath, on demand, and the middleware before the site’s', async () => {
@@ -276,6 +311,77 @@ describe('astro:config:setup', () => {
 	});
 });
 
+describe('astro:route:setup', () => {
+	test.each([
+		['src/pages/404.astro', undefined],
+		['src/pages/404.astro', true],
+		['src/pages/404.md', undefined],
+		['src/pages/404.mdx', true],
+		['src/pages/404/index.astro', undefined],
+	])('%s (prerender %s) is made on demand, and says so', async (component, prerender) => {
+		const { hooks, infos } = run(URL_OPTIONS);
+		await hooks.setup();
+		expect(await hooks.route(component, prerender)).toBe(false);
+		expect(infos).toEqual([
+			`${component} is rendered on demand, so that redirects also reach paths no page answers: a prerendered 404 page is served without middleware.`,
+		]);
+	});
+
+	test.each([
+		'src/pages/index.astro',
+		'src/pages/404-old.astro',
+		'src/pages/blog/404.astro',
+		'src/404.astro',
+		'src/pages/500.astro',
+	])('%s is left alone', async (component) => {
+		const { hooks, infos } = run(URL_OPTIONS);
+		await hooks.setup();
+		expect(await hooks.route(component)).toBeUndefined();
+		expect(await hooks.route(component, true)).toBe(true);
+		expect(infos).toEqual([]);
+	});
+
+	test('said once, though Astro sets the route up again', async () => {
+		const { hooks, infos } = run(URL_OPTIONS);
+		await hooks.setup();
+		expect(await hooks.route('src/pages/404.astro')).toBe(false);
+		expect(await hooks.route('src/pages/404.astro')).toBe(false);
+		expect(infos).toHaveLength(1);
+	});
+
+	test('a 404 page already on demand: nothing to say', async () => {
+		const { hooks, infos } = run(URL_OPTIONS);
+		await hooks.setup();
+		expect(await hooks.route('src/pages/404.astro', false)).toBe(false);
+		expect(infos).toEqual([]);
+	});
+
+	test('middleware: false: the site’s own redirectMiddleware() needs it as much', async () => {
+		const { hooks } = run({ ...URL_OPTIONS, middleware: false });
+		await hooks.setup();
+		expect(await hooks.route('src/pages/404.astro')).toBe(false);
+	});
+
+	test('the pages folder of a site with its own srcDir', async () => {
+		const { hooks } = run(URL_OPTIONS, config({ srcDir: new URL('file:///site/app/') }));
+		await hooks.setup();
+		expect(await hooks.route('src/pages/404.astro')).toBeUndefined();
+		expect(await hooks.route('app/pages/404.astro')).toBe(false);
+	});
+
+	test('no adapter: left prerendered, since nothing could render it on demand', async () => {
+		const { hooks, infos } = run(URL_OPTIONS, config({ adapter: undefined }));
+		await hooks.setup();
+		expect(await hooks.route('src/pages/404.astro')).toBeUndefined();
+		expect(infos).toEqual([]);
+	});
+
+	test('before astro:config:setup: left alone', async () => {
+		const { hooks } = run(URL_OPTIONS);
+		expect(await hooks.route('src/pages/404.astro')).toBeUndefined();
+	});
+});
+
 describe('astro:config:done', () => {
 	test('static output: a warning that redirects need on-demand rendering', async () => {
 		const { hooks, warnings } = run(URL_OPTIONS, config({ adapter: undefined }), 'static');
@@ -330,6 +436,12 @@ describe('the settings the runtime gets', () => {
 			{ path: '/_server-islands' },
 			{ path: '/_wpdoctor/redirect-sync' },
 		]);
+	});
+
+	test('without wordpressUrl: none in the bundle, so the runtime reads WPDOCTOR_WORDPRESS_URL', () => {
+		const settings = runtimeSettings(resolveOptions({}), config());
+		expect(settings.wordpressUrl).toBeUndefined();
+		expect(JSON.stringify(settings)).not.toContain('wordpressUrl');
 	});
 });
 

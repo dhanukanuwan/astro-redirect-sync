@@ -5,6 +5,7 @@ parameters:
 	phpVersion: 80300
 	paths:
 		- parity/php
+		- e2e/wordpress
 	excludePaths:
 		analyseAndScan:
 			- parity/php/stubs

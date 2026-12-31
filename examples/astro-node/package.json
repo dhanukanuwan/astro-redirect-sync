@@ -1,0 +1,18 @@
+{
+  "name": "example-astro-node",
+  "version": "0.0.0",
+  "private": true,
+  "description": "An Astro site on Node with @wpdoctor/astro-redirect-sync, and the e2e suite's site.",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "start": "node dist/server/entry.mjs"
+  },
+  "dependencies": {
+    "@astrojs/node": "^11.2.3",
+    "@wpdoctor/astro-redirect-sync": "workspace:^",
+    "astro": "^7.5.4"
+  }
+}

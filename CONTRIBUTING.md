@@ -55,8 +55,13 @@ own feature works.
      serverless-redis-http. The containers are removed afterwards.
    - the parity harness in wp-env: **0 differences** between Redirection and the TypeScript
      matcher, and `contract/rules.json` equal to what Redirection resolved.
-3. **CI is green** on the pull request. CI runs the tests and the package smoke test on Node 22, 24 and 26, and the storage
-   suite against Redis and serverless-redis-http service containers.
+   - the e2e suite (`pnpm e2e node`, `pnpm e2e cloudflare`): each example site against WordPress
+     with Redirection and the WPDoctor plugin, in a wp-env of its own. It reads the plugin's
+     repository through `gh`.
+   - `astro add` in a fresh site, with the packages from a local registry (`pnpm astro-add`).
+3. **CI is green** on the pull request. CI runs the tests and the package smoke test on Node 22, 24 and 26, the storage
+   suite against Redis and serverless-redis-http service containers, parity, the e2e suite, and
+   `astro add`.
 4. **Tests cover the change.** Every new behavior has a test. No skipped or focused tests, and no
    PHPStan baseline. A `phpcs:ignore`, `@ts-expect-error` or `eslint-disable` carries a comment
    that says why.

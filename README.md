@@ -36,15 +36,19 @@ pnpm test           # Vitest, failing under 90% line or branch coverage; builds 
 pnpm test:services  # the storage adapters against Redis and Upstash's REST API: needs REDIS_URL, UPSTASH_URL, UPSTASH_TOKEN
 sh scripts/test-services.sh # starts both in Docker, runs pnpm test:services, removes them
 pnpm check:packages # publint and Are the Types Wrong on the packed packages
-pnpm lint:php       # WordPress Coding Standards and PHPCompatibilityWP (phpcs), on parity/php
-pnpm stan           # PHPStan, level 8, on parity/php
+pnpm lint:php       # WordPress Coding Standards and PHPCompatibilityWP (phpcs), on parity/php and e2e/wordpress
+pnpm stan           # PHPStan, level 8, on parity/php and e2e/wordpress
 pnpm wp-env start   # WordPress on http://localhost:8890 (admin / password), with Redirection
 pnpm smoke:packages # the packed packages in a minimal Astro 7 site with the integration (fixtures/astro-smoke)
 pnpm parity         # Redirection's answers against the matcher's, in wp-env (parity/)
+pnpm e2e node       # the e2e suite: examples/astro-node against WordPress with the plugin, in wp-env (e2e/)
+pnpm e2e cloudflare # the same with examples/astro-cloudflare, in workerd through astro preview
+pnpm e2e:plugin     # gets the WordPress plugin for the e2e suite again (pnpm e2e gets it once)
+pnpm astro-add      # astro add in a fresh site, with the packed packages from Verdaccio in Docker
 pnpm contract:check # contract/ is up to date with the corpus, the signing reference and the payload and notify examples
 pnpm contract:update # rewrites contract/signing.json, contract/payload.json and contract/notify.json
 pnpm check          # everything above that needs no Docker, in order
-pnpm check:full     # pnpm check, then with Docker: the storage services, and parity in wp-env
+pnpm check:full     # pnpm check, then with Docker: the storage services, parity in wp-env, the e2e suite, and astro add
 ```
 
 [CONTRIBUTING.md](CONTRIBUTING.md) has the definition of done that these checks enforce.
@@ -97,6 +101,47 @@ pnpm parity --corpus /path/to/corpus.json --out /path/to/results
 `--out` keeps the corpus copy, Redirection's answers and the differences out of `parity/out`. wp-env
 only sees the repository's `parity` folder, so the PHP side reads a temporary copy there, which is
 removed when it is done. A file with the wrong shape is refused before anything runs.
+
+### e2e suite
+
+`pnpm e2e <site>` runs an example site in `examples/` against a real WordPress with Redirection and
+the WPDoctor plugin (`e2e/run.mjs`). It changes rules through Redirection's REST API, as its admin
+screen does, and checks that the site follows: a rule created, edited and deleted, a rule for a path
+the site excludes, and the plugin's record of each sync. With Workers KV it also checks an isolate
+that sees the new version key before its rules: it keeps the rules it has until they arrive. The
+suite writes to KV through Miniflare's Local Explorer for that. The site must follow within 5 seconds of
+WordPress's answer, since the notify is sent at the end of that request. WordPress must log
+nothing.
+
+| Site         | Example                                                  | Store            |
+| ------------ | -------------------------------------------------------- | ---------------- |
+| `node`       | [`examples/astro-node`](examples/astro-node)             | `memory()`       |
+| `cloudflare` | [`examples/astro-cloudflare`](examples/astro-cloudflare) | `cloudflareKV()` |
+
+The suite's WordPress is a wp-env of its own (`.wp-env.e2e.json`, http://localhost:8892), so it can
+run next to parity's. Each run resets its database. The plugin comes from its repository
+(`scripts/e2e-plugin.sh`): the zip of its latest release, or, while it has none, a zip built from
+its `main` branch. That needs read access to the repository through `gh`, and Composer for the
+build. `E2E_PLUGIN_ZIP=<zip>` or `E2E_PLUGIN_SOURCE=<checkout>` uses another, such as a branch of
+the plugin. In CI the `CROSS_REPO_READ_TOKEN` secret gives the access while the repositories are
+private.
+
+WordPress reaches the example site at a `*.localhost` address (`http://node.localhost:4321`,
+`http://cloudflare.localhost:4322`), since
+the plugin sends plain http only to local hosts. Inside Docker such a host is the container itself,
+so the suite's mu-plugin (`e2e/wordpress/frontends.php`) sends those requests to the machine that
+runs Docker.
+
+### astro add
+
+`pnpm astro-add` (`scripts/astro-add.sh`) checks that `astro add @wpdoctor/astro-redirect-sync`
+installs and configures the package, before anything is on npm. It starts Verdaccio in a throwaway
+container, publishes the packed packages to it, makes a fresh Astro site with npm from that
+registry, and runs `astro add node @wpdoctor/astro-redirect-sync --yes` there. Then it checks that
+both packages are installed and that `astro.config.mjs` has the adapter and the integration, builds
+the site, and serves it: without `WPDOCTOR_WORDPRESS_URL` the sync route says to set it, and with it
+a notify pulls the rules and the site redirects. `astro add` writes the integration with no
+options, as `wpdoctorredirectSync()`, the name Astro makes from the package's.
 
 ### Contract with the plugin
 

@@ -16,7 +16,16 @@ export default defineConfig(
 		linterOptions: { reportUnusedDisableDirectives: 'error' },
 	},
 
-	globalIgnores(['**/dist/', '**/coverage/', '**/node_modules/', '**/vendor/', '**/.astro/', 'parity/out/']),
+	globalIgnores([
+		'**/dist/',
+		'**/coverage/',
+		'**/node_modules/',
+		'**/vendor/',
+		'**/.astro/',
+		'**/.cloudflare/',
+		'parity/out/',
+		'e2e/.plugin/',
+	]),
 
 	// Package sources and tests: full type-checked rule sets.
 	{
@@ -30,10 +39,10 @@ export default defineConfig(
 		},
 	},
 
-	// Node scripts and root config files: plain JavaScript or config TypeScript outside any
-	// package's tsconfig, so they get the untyped rules.
+	// Node scripts, root config files and the example sites: plain JavaScript, or TypeScript outside
+	// any package's tsconfig, so they get the untyped rules.
 	{
-		files: ['**/*.{js,mjs,cjs}', '*.ts'],
+		files: ['**/*.{js,mjs,cjs}', '*.ts', 'examples/*/*.ts', 'examples/*/src/**/*.ts'],
 		extends: [js.configs.recommended, tseslint.configs.strict, tseslint.configs.stylistic],
 		languageOptions: {
 			globals: globals.node,

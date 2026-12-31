@@ -1,5 +1,6 @@
 packages:
   - packages/*
+  - examples/*
 allowBuilds:
   fs-ext-extra-prebuilt: true
   # Miniflare's workerd binary comes from its platform package; the install script only checks

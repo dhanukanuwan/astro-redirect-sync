@@ -11,7 +11,19 @@ It needs Astro 7 and Node 22.23.4 or later, Astro 7's own minimum; it is tested 
 
 ## Setup
 
-1. Install the package, and an adapter if the site has none: redirects are answered on demand.
+The quickest way is `astro add`, with an adapter if the site has none: redirects are answered on
+demand.
+
+```sh
+npx astro add node @wpdoctor/astro-redirect-sync
+```
+
+It installs the package and adds the integration to `astro.config.mjs` with no options:
+`wpdoctorredirectSync()`, the name Astro makes from the package's. The site then reads the WordPress
+site's address from the server environment variable `WPDOCTOR_WORDPRESS_URL`, and keeps the rules in
+memory. Go on from step 3. Or, by hand:
+
+1. Install the package, and an adapter if the site has none.
 
    ```sh
    npm install @wpdoctor/astro-redirect-sync @astrojs/node
@@ -35,6 +47,9 @@ It needs Astro 7 and Node 22.23.4 or later, Astro 7's own minimum; it is tested 
    `WPDOCTOR_SECRET`: the same value as the plugin's, 32 bytes or more. The integration declares it
    as an optional server secret with `astro:env`, so it is read at runtime and never written into
    the build. On Cloudflare, declare it with `bindings.secret()` in `cloudflare.config.ts`.
+   Without the `wordpressUrl` option, give the server `WPDOCTOR_WORDPRESS_URL` the same way. Until
+   it has one, the site serves its pages, redirects nothing, and the sync route answers 502 and
+   names the variable.
 4. In WordPress, under **Settings → WPDoctor Astro Headless Bridge**, add the site's address to the
    frontend URLs, with its `base` if it has one, and switch on the redirect module.
 
@@ -42,18 +57,18 @@ From then on, every change to the rules in Redirection reaches the site within a
 
 ## Options
 
-| Option               | Default                    | What it does                                                                                                                                                                    |
-| -------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `wordpressUrl`       | required                   | The WordPress site's address, such as `https://cms.example.com`.                                                                                                                |
-| `restUrl`            | `{wordpressUrl}/wp-json/`  | The REST API's root, for a site without pretty permalinks: `https://cms.example.com/?rest_route=/`.                                                                             |
-| `storage`            | `memory()`                 | Where the rules are kept. See [Storage](#storage).                                                                                                                              |
-| `syncPath`           | `/_wpdoctor/redirect-sync` | Where the sync route answers, under the site's `base`. It must be the same as the plugin's **Sync path** setting.                                                               |
-| `exclude`            | none                       | Paths the middleware leaves alone, besides Astro's own and the sync route: a path such as `/api` (it and every path below it), or a regular expression tested against the path. |
-| `forwardQueryOnMiss` | `false`                    | When no rule matches a request with a query string, try again without its extra parameters and carry them to the target. Off, requests match as they do in WordPress.           |
-| `redirectBy`         | `'redirection'`            | The `X-Redirect-By` header's value, or `false` for none.                                                                                                                        |
-| `checkInterval`      | `30`                       | Seconds between each server instance's checks of the store for new rules.                                                                                                       |
-| `pollInterval`       | none                       | Seconds between checks with WordPress itself, for a store that no notify reaches, such as `memory()` on several instances.                                                      |
-| `middleware`         | `'pre'`                    | `'pre'` adds the middleware before the site's. `false` adds none: place `redirectMiddleware()` yourself (see [the runtime module](#the-runtime-module)).                        |
+| Option               | Default                    | What it does                                                                                                                                                                                    |
+| -------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `wordpressUrl`       | `WPDOCTOR_WORDPRESS_URL`   | The WordPress site's address, such as `https://cms.example.com`. Without it, the server environment variable `WPDOCTOR_WORDPRESS_URL` is read at runtime, so each environment can have its own. |
+| `restUrl`            | `{wordpressUrl}/wp-json/`  | The REST API's root, for a site without pretty permalinks: `https://cms.example.com/?rest_route=/`.                                                                                             |
+| `storage`            | `memory()`                 | Where the rules are kept. See [Storage](#storage).                                                                                                                                              |
+| `syncPath`           | `/_wpdoctor/redirect-sync` | Where the sync route answers, under the site's `base`. It must be the same as the plugin's **Sync path** setting.                                                                               |
+| `exclude`            | none                       | Paths the middleware leaves alone, besides Astro's own and the sync route: a path such as `/api` (it and every path below it), or a regular expression tested against the path.                 |
+| `forwardQueryOnMiss` | `false`                    | When no rule matches a request with a query string, try again without its extra parameters and carry them to the target. Off, requests match as they do in WordPress.                           |
+| `redirectBy`         | `'redirection'`            | The `X-Redirect-By` header's value, or `false` for none.                                                                                                                                        |
+| `checkInterval`      | `30`                       | Seconds between each server instance's checks of the store for new rules.                                                                                                                       |
+| `pollInterval`       | none                       | Seconds between checks with WordPress itself, for a store that no notify reaches, such as `memory()` on several instances.                                                                      |
+| `middleware`         | `'pre'`                    | `'pre'` adds the middleware before the site's. `false` adds none: place `redirectMiddleware()` yourself (see [the runtime module](#the-runtime-module)).                                        |
 
 A wrong option stops the build with a message that names it. Credentials never go in the options:
 they are written into the server bundle.
@@ -74,13 +89,13 @@ they are written into the server bundle.
 `POST {base}{syncPath}`, injected by the integration. It answers as the plugin expects
 (`contract/notify.json` in the repository):
 
-| Status | When                                                                                  |
-| ------ | ------------------------------------------------------------------------------------- |
-| 200    | The rules are pulled and stored: `{ version, count, changed, uncompilable }`          |
-| 401    | The signature failed. `expired` or `future` means the clocks disagree, not the secret |
-| 503    | `WPDOCTOR_SECRET` isn't set, or is shorter than 32 bytes                              |
-| 502    | WordPress couldn't give the rules, or the store couldn't take them                    |
-| 405    | Anything but `POST`                                                                   |
+| Status | When                                                                                                   |
+| ------ | ------------------------------------------------------------------------------------------------------ |
+| 200    | The rules are pulled and stored: `{ version, count, changed, uncompilable }`                           |
+| 401    | The signature failed. `expired` or `future` means the clocks disagree, not the secret                  |
+| 503    | `WPDOCTOR_SECRET` isn't set, or is shorter than 32 bytes                                               |
+| 502    | WordPress couldn't give the rules (or the site has no address for it), or the store couldn't take them |
+| 405    | Anything but `POST`                                                                                    |
 
 The signature covers the method, the path and the body, and is good for 5 minutes. A notify sent
 again within them is answered again, which is harmless: a sync only pulls.
@@ -92,6 +107,10 @@ again within them is answered again, which is harmless: a sync only pulls.
   WordPress at build time.
 - **Prerendered pages** are served before any middleware runs, so a rule for the URL of one has no
   effect. Most redirects are for URLs that no longer exist, which reach the middleware.
+- **The 404 page** is rendered on demand: the integration makes it so, and says so in the build.
+  A request that no page answers gets the 404 page, and a prerendered one is served as a file
+  without middleware, so no URL that no longer exists would be redirected. This holds with
+  `middleware: false` too, for the site's own `redirectMiddleware()`.
 - **`base`.** Rules are matched against the path as requested, the base included.
 - **`trailingSlash: 'always'`** makes Astro answer a path without a trailing slash only when its
   last segment has a file extension, and the plugin doesn't follow redirects. With it, give

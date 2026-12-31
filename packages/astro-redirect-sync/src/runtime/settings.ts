@@ -6,10 +6,29 @@
 /** A path to leave alone: the path itself and every path below it, or a pattern. */
 export type Exclusion = { path: string } | { pattern: string; flags: string };
 
+/**
+ * The server environment variable with the WordPress site's address, for a site that leaves the
+ * `wordpressUrl` option out. Read at runtime, so each environment can have its own.
+ */
+export const WORDPRESS_URL_VARIABLE = 'WPDOCTOR_WORDPRESS_URL';
+
+/**
+ * Whether a value is a WordPress site's address as the options and WPDOCTOR_WORDPRESS_URL take it:
+ * an http or https URL without a user name or password.
+ */
+export function isWordPressUrl(value: string): boolean {
+	try {
+		const url = new URL(value);
+		return (url.protocol === 'https:' || url.protocol === 'http:') && url.username === '' && url.password === '';
+	} catch {
+		return false;
+	}
+}
+
 /** The settings the integration writes into the server bundle. */
 export interface RuntimeSettings {
-	/** The WordPress site's address. */
-	wordpressUrl: string;
+	/** The WordPress site's address, or undefined to read it from WPDOCTOR_WORDPRESS_URL. */
+	wordpressUrl?: string | undefined;
 	/** The REST API's root, when it isn't `{wordpressUrl}/wp-json/`. */
 	restUrl?: string | undefined;
 	/** Paths the middleware never redirects: Astro's own, the sync route's, and the site's. */

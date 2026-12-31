@@ -24,4 +24,4 @@ export {
 } from './storage/descriptors.js';
 export type { StorageContext, StorageDescriptor, StorageFactory } from './storage/descriptor.js';
 export { DEFAULT_SYNC_PATH, SECRET_VARIABLE } from './runtime/sync.js';
-export type { ExcludePattern } from './runtime/settings.js';
+export { WORDPRESS_URL_VARIABLE, type ExcludePattern } from './runtime/settings.js';
