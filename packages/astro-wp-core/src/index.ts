@@ -20,3 +20,16 @@ export {
 	type SigningRequest,
 	type Verification,
 } from './signing.js';
+export {
+	WordPressError,
+	wordpressClient,
+	type ApplicationPasswordAuth,
+	type GetOptions,
+	type GetResult,
+	type Payload,
+	type SecretAuth,
+	type WordPressClient,
+	type WordPressClientOptions,
+	type WordPressErrorDetails,
+	type WordPressErrorKind,
+} from './client.js';

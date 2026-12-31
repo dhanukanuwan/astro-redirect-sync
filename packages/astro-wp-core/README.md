@@ -52,6 +52,59 @@ Both functions take the time in Unix seconds as an optional last argument, for t
 `TypeError` for an empty secret. `isUsableSecret(secret)` tells whether a secret is long enough to
 use: at least 32 bytes in UTF-8 (`MIN_SECRET_LENGTH`), as the WordPress plugin requires.
 
+## WordPress client
+
+`wordpressClient()` reads the WPDoctor plugin's REST routes:
+
+```js
+import { wordpressClient, WordPressError } from '@wpdoctor/astro-wp-core';
+
+const wordpress = wordpressClient({
+  url: 'https://cms.example.com', // where WordPress is, with its subfolder if it has one
+  auth: { secret: process.env.WPDOCTOR_SECRET },
+  // or: auth: { username: 'astro', applicationPassword: 'abcd efgh ijkl mnop qrst uvwx' },
+});
+
+const result = await wordpress.get('wpdoctor/v1/redirects', { schema: 1, ifNoneMatch: etag });
+if (result.status === 304) {
+  // what you hold is still current
+} else {
+  result.data; // the payload, with schema 1
+  result.etag; // its ETag, for the next ifNoneMatch
+}
+```
+
+| Option       | Default            | What it does                                                                                                 |
+| ------------ | ------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `url`        |                    | The WordPress site's address. Required.                                                                      |
+| `auth`       |                    | `{ secret }` signs each request; `{ username, applicationPassword }` uses an Application Password. Required. |
+| `restUrl`    | `{url}/wp-json/`   | The REST API's root, when it is elsewhere, such as `https://cms.example.com/?rest_route=/`                   |
+| `timeout`    | `6000`             | Milliseconds one attempt may take, the body included                                                         |
+| `retryDelay` | `500`              | Milliseconds before the retry                                                                                |
+| `fetch`      | the global `fetch` | The `fetch` to use                                                                                           |
+
+Each request is tried once more after a timeout, a failed connection or a 5xx answer, and signed
+again for the retry. Two attempts and the pause fit inside the 15 seconds the plugin waits for a
+frontend to answer its notify. Redirects aren't followed: the signature covers the path, so set
+`url` to the address WordPress answers at.
+
+A request that fails throws a `WordPressError`, whose `message` says what happened in words and
+whose `kind` says what kind of failure it was:
+
+| `kind`             | When                                                                                           |
+| ------------------ | ---------------------------------------------------------------------------------------------- |
+| `timeout`          | No complete answer in time, twice                                                              |
+| `network`          | WordPress couldn't be reached, twice                                                           |
+| `redirect`         | WordPress answered with a redirect; `location` says where to                                   |
+| `unauthorized`     | 401; `code` is WordPress's error code, and `signature` why it refused the signature, if it did |
+| `forbidden`        | 403: the user isn't allowed to do this                                                         |
+| `http`             | Any other status, such as a 503 twice; `status` and `code` say which                           |
+| `invalid-response` | A 200 that isn't JSON, or isn't the payload it should be                                       |
+| `schema`           | A payload of another schema than the one asked for, or none                                    |
+
+A `signature` of `expired` or `future` means the secret is right and the two servers' clocks
+differ by more than 5 minutes.
+
 ## Licence
 
 GPL-3.0-or-later. Copyright (C) 2026 Dhanuka Gunarathna.

@@ -28,9 +28,9 @@ Composer, and Docker for the local WordPress that the parity harness runs in.
 ```sh
 pnpm install        # also points git at the hooks in .githooks
 composer install    # PHP tools for the parity harness's PHP side
+pnpm build          # first: the packages import each other through their builds
 pnpm typecheck      # TypeScript, sources and tests
 pnpm lint           # ESLint and Prettier; `pnpm format` fixes formatting
-pnpm build
 pnpm test           # Vitest, failing under 90% line or branch coverage
 pnpm check:packages # publint and Are the Types Wrong on the packed packages
 pnpm lint:php       # WordPress Coding Standards and PHPCompatibilityWP (phpcs), on parity/php
