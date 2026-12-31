@@ -161,9 +161,10 @@ async function expectBuilt(fixture: string, env: Record<string, string> = {}): P
 
 describe('server output', () => {
 	let site = '';
+	let output = '';
 
 	beforeAll(async () => {
-		await expectBuilt('server');
+		output = await expectBuilt('server');
 		site = await serve('server', { WPDOCTOR_SECRET: SECRET });
 	});
 
@@ -172,6 +173,15 @@ describe('server output', () => {
 		expect(response.status).toBe(301);
 		expect(response.headers.get('location')).toBe('/new-page');
 		expect(response.headers.get('x-redirect-by')).toBe('redirection');
+	});
+
+	test('a prerendered 404 page is made on demand, so paths with no page are redirected, and others get it', async () => {
+		expect(output).toContain(
+			'src/pages/404.astro is rendered on demand, so that redirects also reach paths no page answers',
+		);
+		const missing = await get(`${site}/no-page-and-no-rule`);
+		expect(missing.status).toBe(404);
+		expect(await missing.text()).toContain('<p id="not-found">not found</p>');
 	});
 
 	test('a target WordPress cleans to nothing: the status, with an empty Location', async () => {

@@ -155,6 +155,7 @@ describe('options', () => {
 function config(overrides: Partial<AstroConfig> = {}): AstroConfig {
 	return {
 		root: new URL('file:///site/'),
+		srcDir: new URL('file:///site/src/'),
 		base: '/',
 		trailingSlash: 'ignore',
 		build: { assets: '_astro' },
@@ -180,9 +181,14 @@ function run(
 	const routes: unknown[] = [];
 	const middleware: unknown[] = [];
 	const warnings: string[] = [];
+	const infos: string[] = [];
 	const setup = integration.hooks['astro:config:setup'];
 	const done = integration.hooks['astro:config:done'];
-	const logger = { warn: (text: string) => warnings.push(text) } as unknown as AstroIntegrationLogger;
+	const routeSetup = integration.hooks['astro:route:setup'];
+	const logger = {
+		warn: (text: string) => warnings.push(text),
+		info: (text: string) => infos.push(text),
+	} as unknown as AstroIntegrationLogger;
 	const hooks = {
 		setup: () =>
 			setup?.({
@@ -193,6 +199,15 @@ function run(
 				logger,
 			} as unknown as HookParameters<'astro:config:setup'>),
 		done: () => done?.({ config: astroConfig, buildOutput, logger } as unknown as HookParameters<'astro:config:done'>),
+		/** Runs astro:route:setup on a route, and gives its prerender option afterwards. */
+		route: async (component: string, prerender?: boolean) => {
+			const route: { component: string; prerender?: boolean } = { component };
+			if (prerender !== undefined) {
+				route.prerender = prerender;
+			}
+			await routeSetup?.({ route, logger });
+			return route.prerender;
+		},
 	};
 	const plugin = () => {
 		const vite = updates[0]?.vite as { plugins: Plugin[] } | undefined;
@@ -202,7 +217,7 @@ function run(
 		}
 		return found;
 	};
-	return { integration, hooks, updates, routes, middleware, warnings, plugin };
+	return { integration, hooks, updates, routes, middleware, warnings, infos, plugin };
 }
 
 describe('astro:config:setup', () => {
@@ -273,6 +288,77 @@ describe('astro:config:setup', () => {
 
 	test('the options are checked when the integration is made', () => {
 		expect(() => redirectSync({ wordpressUrl: 'nope' })).toThrow(TypeError);
+	});
+});
+
+describe('astro:route:setup', () => {
+	test.each([
+		['src/pages/404.astro', undefined],
+		['src/pages/404.astro', true],
+		['src/pages/404.md', undefined],
+		['src/pages/404.mdx', true],
+		['src/pages/404/index.astro', undefined],
+	])('%s (prerender %s) is made on demand, and says so', async (component, prerender) => {
+		const { hooks, infos } = run(URL_OPTIONS);
+		await hooks.setup();
+		expect(await hooks.route(component, prerender)).toBe(false);
+		expect(infos).toEqual([
+			`${component} is rendered on demand, so that redirects also reach paths no page answers: a prerendered 404 page is served without middleware.`,
+		]);
+	});
+
+	test.each([
+		'src/pages/index.astro',
+		'src/pages/404-old.astro',
+		'src/pages/blog/404.astro',
+		'src/404.astro',
+		'src/pages/500.astro',
+	])('%s is left alone', async (component) => {
+		const { hooks, infos } = run(URL_OPTIONS);
+		await hooks.setup();
+		expect(await hooks.route(component)).toBeUndefined();
+		expect(await hooks.route(component, true)).toBe(true);
+		expect(infos).toEqual([]);
+	});
+
+	test('said once, though Astro sets the route up again', async () => {
+		const { hooks, infos } = run(URL_OPTIONS);
+		await hooks.setup();
+		expect(await hooks.route('src/pages/404.astro')).toBe(false);
+		expect(await hooks.route('src/pages/404.astro')).toBe(false);
+		expect(infos).toHaveLength(1);
+	});
+
+	test('a 404 page already on demand: nothing to say', async () => {
+		const { hooks, infos } = run(URL_OPTIONS);
+		await hooks.setup();
+		expect(await hooks.route('src/pages/404.astro', false)).toBe(false);
+		expect(infos).toEqual([]);
+	});
+
+	test('middleware: false: the site’s own redirectMiddleware() needs it as much', async () => {
+		const { hooks } = run({ ...URL_OPTIONS, middleware: false });
+		await hooks.setup();
+		expect(await hooks.route('src/pages/404.astro')).toBe(false);
+	});
+
+	test('the pages folder of a site with its own srcDir', async () => {
+		const { hooks } = run(URL_OPTIONS, config({ srcDir: new URL('file:///site/app/') }));
+		await hooks.setup();
+		expect(await hooks.route('src/pages/404.astro')).toBeUndefined();
+		expect(await hooks.route('app/pages/404.astro')).toBe(false);
+	});
+
+	test('no adapter: left prerendered, since nothing could render it on demand', async () => {
+		const { hooks, infos } = run(URL_OPTIONS, config({ adapter: undefined }));
+		await hooks.setup();
+		expect(await hooks.route('src/pages/404.astro')).toBeUndefined();
+		expect(infos).toEqual([]);
+	});
+
+	test('before astro:config:setup: left alone', async () => {
+		const { hooks } = run(URL_OPTIONS);
+		expect(await hooks.route('src/pages/404.astro')).toBeUndefined();
 	});
 });
 

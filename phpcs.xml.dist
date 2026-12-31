@@ -1,8 +1,9 @@
 <?xml version="1.0"?>
-<ruleset name="Astro Headless Bridge parity harness">
-	<description>Coding standards for the PHP side of the parity harness.</description>
+<ruleset name="Astro Headless Bridge PHP">
+	<description>Coding standards for the PHP side of the parity harness, and the e2e suite's mu-plugin.</description>
 
 	<file>parity/php</file>
+	<file>e2e/wordpress</file>
 
 	<!-- Signatures copied from Redirection, for PHPStan only: they follow that plugin's names, not ours. -->
 	<exclude-pattern>*/parity/php/stubs/*</exclude-pattern>

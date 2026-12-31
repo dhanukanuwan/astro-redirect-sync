@@ -255,6 +255,18 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(@vitest/coverage-v8@5.1.2)(vite@8.4.6(@types/node@24.19.5)(yaml@2.9.1))
 
+  examples/astro-node:
+    dependencies:
+      '@astrojs/node':
+        specifier: ^11.2.3
+        version: 11.2.3(astro@7.5.4(@netlify/blobs@11.1.15(supports-color@7.2.0))(@types/node@24.19.5)(@typescript-eslint/types@8.79.0)(@upstash/redis@1.41.1)(ioredis@6.2.0(supports-color@7.2.0))(yaml@2.9.1))(supports-color@7.2.0)
+      '@wpdoctor/astro-redirect-sync':
+        specifier: workspace:^
+        version: link:../../packages/astro-redirect-sync
+      astro:
+        specifier: ^7.5.4
+        version: 7.5.4(@netlify/blobs@11.1.15(supports-color@7.2.0))(@types/node@24.19.5)(@typescript-eslint/types@8.79.0)(@upstash/redis@1.41.1)(ioredis@6.2.0(supports-color@7.2.0))(yaml@2.9.1)
+
   packages/astro-redirect-sync:
     dependencies:
       '@netlify/blobs':

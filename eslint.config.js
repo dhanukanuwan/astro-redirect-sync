@@ -30,10 +30,10 @@ export default defineConfig(
 		},
 	},
 
-	// Node scripts and root config files: plain JavaScript or config TypeScript outside any
-	// package's tsconfig, so they get the untyped rules.
+	// Node scripts, root config files and the example sites: plain JavaScript, or TypeScript outside
+	// any package's tsconfig, so they get the untyped rules.
 	{
-		files: ['**/*.{js,mjs,cjs}', '*.ts'],
+		files: ['**/*.{js,mjs,cjs}', '*.ts', 'examples/*/src/**/*.ts'],
 		extends: [js.configs.recommended, tseslint.configs.strict, tseslint.configs.stylistic],
 		languageOptions: {
 			globals: globals.node,

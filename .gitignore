@@ -12,3 +12,4 @@ vendor/
 .wp-env.override.json
 *.log
 parity/out/
+e2e/.plugin/

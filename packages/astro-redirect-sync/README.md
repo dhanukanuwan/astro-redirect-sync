@@ -92,6 +92,10 @@ again within them is answered again, which is harmless: a sync only pulls.
   WordPress at build time.
 - **Prerendered pages** are served before any middleware runs, so a rule for the URL of one has no
   effect. Most redirects are for URLs that no longer exist, which reach the middleware.
+- **The 404 page** is rendered on demand: the integration makes it so, and says so in the build.
+  A request that no page answers gets the 404 page, and a prerendered one is served as a file
+  without middleware, so no URL that no longer exists would be redirected. This holds with
+  `middleware: false` too, for the site's own `redirectMiddleware()`.
 - **`base`.** Rules are matched against the path as requested, the base included.
 - **`trailingSlash: 'always'`** makes Astro answer a path without a trailing slash only when its
   last segment has a file extension, and the plugin doesn't follow redirects. With it, give

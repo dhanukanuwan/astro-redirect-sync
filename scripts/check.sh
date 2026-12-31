@@ -3,8 +3,8 @@
 # that fails.
 #
 #   pnpm check        everything that needs no Docker
-#   pnpm check:full   the same, then the storage adapters against Redis in Docker, and the parity
-#                     harness in wp-env
+#   pnpm check:full   the same, then the storage adapters against Redis in Docker, the parity
+#                     harness in wp-env, and the e2e suite in a wp-env of its own
 #
 # Usage: sh scripts/check.sh [--full]
 set -eu
@@ -39,8 +39,8 @@ run 'Leak check, staged changes' sh scripts/leak-check.sh --staged
 run 'Build the packages' $PNPM build
 run 'ESLint and Prettier' $PNPM lint
 run 'TypeScript' $PNPM typecheck
-run 'PHP_CodeSniffer on the parity harness (WPCS, PHPCompatibilityWP)' $PNPM lint:php
-run 'PHPStan on the parity harness' $PNPM stan
+run 'PHP_CodeSniffer on the parity harness and the e2e mu-plugin (WPCS, PHPCompatibilityWP)' $PNPM lint:php
+run 'PHPStan on the parity harness and the e2e mu-plugin' $PNPM stan
 run 'Vitest with coverage' $PNPM test
 run 'Contract files' $PNPM contract:check
 run 'Package build, publint and Are the Types Wrong' $PNPM check:packages
@@ -50,6 +50,7 @@ if [ "$FULL" = yes ]; then
 	run 'Storage adapters against Redis and Upstash REST (Docker)' sh scripts/test-services.sh
 	run 'Start wp-env' $PNPM wp-env start
 	run 'Parity harness' $PNPM parity
+	run 'e2e: examples/astro-node with WordPress (wp-env)' $PNPM e2e node
 fi
 
 printf '\ncheck: OK\n'
