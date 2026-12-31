@@ -72,9 +72,20 @@ function fakeWordPress() {
 let time: number;
 let warnings: string[];
 
+/** Background work the runtime hands to the platform's waitUntil, through `locals`. */
+let pending: Promise<unknown>[];
+const locals = {
+	cfContext: {
+		waitUntil: (work: Promise<unknown>) => {
+			pending.push(work);
+		},
+	},
+};
+
 beforeEach(() => {
 	time = NOW;
 	warnings = [];
+	pending = [];
 });
 
 function setup(overrides: Omit<Partial<RuntimeOptions>, 'settings'> & { settings?: Partial<RuntimeSettings> } = {}) {
@@ -97,8 +108,14 @@ function setup(overrides: Omit<Partial<RuntimeOptions>, 'settings'> & { settings
 	return { runtime, wordpress, inner, made };
 }
 
-/** Lets background work finish. */
+/**
+ * Lets background work finish: what went through `locals`, however long Web Crypto takes, and
+ * then a few more turns for work started without them.
+ */
 async function settle(): Promise<void> {
+	while (pending.length > 0) {
+		await Promise.all(pending.splice(0));
+	}
 	for (let turn = 0; turn < 10; turn += 1) {
 		await new Promise((resolve) => setImmediate(resolve));
 	}
@@ -107,7 +124,11 @@ async function settle(): Promise<void> {
 describe('the rules', () => {
 	test('a cold instance pulls them from WordPress, signed with the secret, and seeds the store', async () => {
 		const { runtime, wordpress, inner } = setup();
-		expect(await runtime.redirectFor('/old-page')).toEqual({ location: '/new-page', status: 301, ruleId: 1 });
+		expect(await runtime.redirectFor('/old-page', { locals })).toEqual({
+			location: '/new-page',
+			status: 301,
+			ruleId: 1,
+		});
 
 		const [request] = wordpress.state.requests;
 		expect(request?.url).toBe('https://cms.example.com/wp-json/wpdoctor/v1/redirects');
@@ -130,7 +151,7 @@ describe('the rules', () => {
 
 	test('from the REST root given as restUrl', async () => {
 		const { runtime, wordpress } = setup({ settings: { restUrl: 'https://example.com/?rest_route=/' } });
-		await runtime.getRedirectIndex();
+		await runtime.getRedirectIndex({ locals });
 		expect(wordpress.state.requests[0]?.url).toBe('https://example.com/?rest_route=/wpdoctor/v1/redirects');
 	});
 
@@ -154,10 +175,10 @@ describe('the rules', () => {
 			secret: () => env.secret,
 			settings: { pollInterval: 60 },
 		});
-		await runtime.getRedirectIndex();
+		await runtime.getRedirectIndex({ locals });
 		env.secret = SECRET;
 		time += 61_000;
-		await runtime.getRedirectIndex();
+		await runtime.getRedirectIndex({ locals });
 		await settle();
 
 		const signedWith = async (index: number, secret: string) => {
@@ -180,7 +201,7 @@ describe('the rules', () => {
 
 	test('checkInterval and pollInterval come from the settings', async () => {
 		const { runtime, wordpress, inner } = setup({ settings: { checkInterval: 5, pollInterval: 120 } });
-		await runtime.getRedirectIndex();
+		await runtime.getRedirectIndex({ locals });
 		await settle();
 
 		// The store gets a new version: seen after 5 seconds, not before.
@@ -189,18 +210,18 @@ describe('the rules', () => {
 		await inner.set(rulesKey(newer.version), JSON.stringify(newer));
 		await inner.set(VERSION_KEY, newer.version);
 		time += 4_000;
-		await runtime.getRedirectIndex();
+		await runtime.getRedirectIndex({ locals });
 		await settle();
 		expect(runtime.store.version).toBe(payload.version);
 		time += 1_000;
-		await runtime.getRedirectIndex();
+		await runtime.getRedirectIndex({ locals });
 		await settle();
 		expect(runtime.store.version).toBe(newer.version);
 
 		// WordPress is asked again after 120 seconds.
 		expect(wordpress.state.requests).toHaveLength(1);
 		time += 115_000;
-		await runtime.getRedirectIndex();
+		await runtime.getRedirectIndex({ locals });
 		await settle();
 		expect(wordpress.state.requests).toHaveLength(2);
 	});
@@ -215,12 +236,12 @@ describe('the rules', () => {
 			},
 		});
 		// The cold load can't make it, so the rules come from WordPress.
-		expect(await runtime.isRedirected('/old-page')).toBe(true);
+		expect(await runtime.isRedirected('/old-page', { locals })).toBe(true);
 		await settle();
 		expect(attempts.count).toBe(1);
 
-		expect((await runtime.sync(notifyRequest(), {})).status).toBe(200);
-		expect((await runtime.sync(notifyRequest(), {})).status).toBe(200);
+		expect((await runtime.sync(notifyRequest(), locals)).status).toBe(200);
+		expect((await runtime.sync(notifyRequest(), locals)).status).toBe(200);
 		await settle();
 		expect(attempts.count).toBe(2);
 	});
