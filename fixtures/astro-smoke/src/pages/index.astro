@@ -1,6 +1,7 @@
 ---
-// Imports both packed packages the way a site would, and runs the matcher on a made-up rule.
-import '@wpdoctor/astro-wp-core';
+// Imports both packed packages the way a site would: runs the matcher on a made-up rule, and signs
+// and verifies a request with the core's Web Crypto signing.
+import { SIGNATURE_HEADER, TIMESTAMP_HEADER, sign, verify } from '@wpdoctor/astro-wp-core';
 import { compileRules, matchRule } from '@wpdoctor/astro-redirect-sync';
 
 const index = compileRules([
@@ -17,6 +18,15 @@ const index = compileRules([
 	},
 ]);
 const match = matchRule(index, '/old-page/');
+
+const secret = 'smoke-test-secret-0123456789abcdef';
+const request = { method: 'POST', path: '/_wpdoctor/redirect-sync', body: '{"event":"redirects.changed"}' };
+const headers = await sign(secret, request);
+const signed = await verify(secret, {
+	...request,
+	timestamp: headers[TIMESTAMP_HEADER],
+	signature: headers[SIGNATURE_HEADER],
+});
 ---
 
 <html lang="en">
@@ -26,5 +36,6 @@ const match = matchRule(index, '/old-page/');
 	</head>
 	<body>
 		<p id="result">{match ? `${match.status} ${match.location}` : 'no match'}</p>
+		<p id="signature">{signed}</p>
 	</body>
 </html>

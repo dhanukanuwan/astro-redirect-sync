@@ -3,8 +3,8 @@
 #
 # Packs every package in packages/ with `pnpm pack`, installs the tarballs with npm into a copy of
 # fixtures/astro-smoke (a minimal Astro 7 site, outside the workspace), builds the site, serves it
-# with `astro preview`, checks that the page answers with the matcher's result, and stops the
-# server.
+# with `astro preview`, checks that the page answers with the matcher's result and a signature
+# that the core's verify() finds valid, and stops the server.
 #
 # Usage: sh scripts/smoke-packages.sh
 # Environment: PNPM (default: pnpm), SMOKE_PORT (default: 4329).
@@ -15,6 +15,7 @@ ROOT=$(pwd)
 PNPM=${PNPM:-pnpm}
 PORT=${SMOKE_PORT:-4329}
 EXPECTED='301 /new-page/'
+EXPECTED_SIGNATURE='valid'
 
 TMP=$(mktemp -d)
 PREVIEW_STARTED=
@@ -106,7 +107,11 @@ grep -q "<p id=\"result\">$EXPECTED</p>" "$TMP/page.html" || {
 	cat "$TMP/page.html" >&2
 	fail "the page doesn't show \"$EXPECTED\""
 }
-printf '  200  %s  %s\n' "$url" "$EXPECTED"
+grep -q "<p id=\"signature\">$EXPECTED_SIGNATURE</p>" "$TMP/page.html" || {
+	cat "$TMP/page.html" >&2
+	fail "the page doesn't show the signature as \"$EXPECTED_SIGNATURE\""
+}
+printf '  200  %s  %s, signature %s\n' "$url" "$EXPECTED" "$EXPECTED_SIGNATURE"
 
 cd "$ROOT"
 printf '\nsmoke-packages: OK\n'

@@ -107,7 +107,8 @@ The plugin repository keeps a copy and fails its CI when the copy differs from `
 against Redirection whenever it runs the built-in corpus on the pinned release. After changing the
 corpus or the pin, rewrite them with `pnpm parity --update-contract`. The signing vectors are built
 by `parity/lib/signing.mjs`, and the examples by `parity/lib/payload.mjs` and
-`parity/lib/notify.mjs`; after changing any of them, run `pnpm contract:update`. See
+`parity/lib/notify.mjs`; after changing any of them, run `pnpm contract:update`. The core
+package's `sign()` and `verify()` are tested against `signing.json` too. See
 [contract/README.md](contract/README.md).
 
 ### Leak check
