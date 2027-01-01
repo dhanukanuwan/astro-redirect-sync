@@ -4,7 +4,7 @@ Thank you for helping. This file says how to set up the repository, how changes 
 a change is done.
 
 The WordPress plugin that these packages work with lives in
-[wpdoctor-astro-headless-bridge](https://github.com/dhanukanuwan/wpdoctor-astro-headless-bridge). A
+[wpdoctor-redirection-sync-for-astro](https://github.com/dhanukanuwan/wpdoctor-redirection-sync-for-astro). A
 change to what the two sides exchange, such as the rules payload or the request signature, needs a
 pull request in each repository.
 

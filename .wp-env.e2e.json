@@ -6,7 +6,7 @@
   "port": 8892,
   "plugins": [
     "https://downloads.wordpress.org/plugin/redirection.5.10.1.zip",
-    "./e2e/.plugin/wpdoctor-astro-headless-bridge"
+    "./e2e/.plugin/wpdoctor-redirection-sync-for-astro"
   ],
   "mappings": {
     "wp-content/mu-plugins/wpdoctor-e2e-frontends.php": "./e2e/wordpress/frontends.php"

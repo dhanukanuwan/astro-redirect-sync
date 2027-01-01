@@ -3,7 +3,7 @@
 Applies the WordPress [Redirection](https://redirection.me/) plugin's rules in a headless Astro
 site, kept in sync within about a minute of every change. Published by
 [WPDoctor](https://wpdoctor.se/). It works with the WordPress plugin
-[WPDoctor Astro Headless Bridge](https://github.com/dhanukanuwan/wpdoctor-astro-headless-bridge).
+[WPDoctor Redirection Sync for Astro](https://github.com/dhanukanuwan/wpdoctor-redirection-sync-for-astro).
 
 It needs Astro 7 and Node 22.23.4 or later, Astro 7's own minimum; it is tested on Node 22, 24 and 26.
 
@@ -70,7 +70,7 @@ Go on from step 3. Or, by hand:
    `cloudflare.config.ts`: `WPDOCTOR_WORDPRESS_URL: bindings.text('https://cms.example.com')`. Until
    the server has an address, the site serves its pages, redirects nothing, and the sync route
    answers 502 and names the variable.
-4. In WordPress, under **Settings → WPDoctor Astro Headless Bridge**, add the site's address to the
+4. In WordPress, under **Settings → Redirection Sync for Astro**, add the site's address to the
    frontend URLs, with its `base` if it has one, and switch on the redirect module.
 
 From then on, every change to the rules in Redirection reaches the site within about a minute.

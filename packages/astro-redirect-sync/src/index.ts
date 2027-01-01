@@ -2,7 +2,7 @@
  * @wpdoctor/astro-redirect-sync
  *
  * Applies the WordPress Redirection plugin's rules in an Astro site, kept in sync by the WPDoctor
- * Astro Headless Bridge plugin. This module is for `astro.config.mjs`: the integration and the
+ * Redirection Sync for Astro plugin. This module is for `astro.config.mjs`: the integration and the
  * `storage` option's values. The redirects themselves are in `@wpdoctor/astro-redirect-sync/runtime`;
  * the matcher, which needs no Astro, is in `@wpdoctor/astro-redirect-sync/matcher`.
  */

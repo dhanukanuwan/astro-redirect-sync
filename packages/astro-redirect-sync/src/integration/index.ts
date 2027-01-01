@@ -164,7 +164,7 @@ export function virtualModule(settings: RuntimeSettings, descriptor: StorageDesc
 
 /**
  * Applies the WordPress Redirection plugin's rules in an Astro site with server output, kept in
- * sync by the WPDoctor Astro Headless Bridge plugin's notify.
+ * sync by the WPDoctor Redirection Sync for Astro plugin's notify.
  *
  * @throws {TypeError} When an option is invalid, naming each and what it takes.
  */
