@@ -1,6 +1,6 @@
 {
   "name": "@wpdoctor/astro-redirect-sync",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Apply the WordPress Redirection plugin's rules in a headless Astro site, kept in sync within a minute of every change.",
   "keywords": [
     "astro-integration",
