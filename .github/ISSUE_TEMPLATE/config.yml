@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security issue
+    url: https://github.com/dhanukanuwan/astro-redirect-sync/security/advisories/new
+    about: Report a vulnerability privately. Please don't open a public issue for it.
+  - name: A problem in WordPress
+    url: https://github.com/dhanukanuwan/wpdoctor-redirection-sync-for-astro/issues/new/choose
+    about: The plugin's settings screen, its sync status and WP-CLI belong in the WordPress plugin's repository.

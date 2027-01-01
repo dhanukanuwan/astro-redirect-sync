@@ -141,6 +141,16 @@ driver that can't write.
   keys that aren't encoded ones, as when the store is shared. It suits a store of a few keys, which
   is what the integrations keep.
 
+## Report a bug, a security issue or a feature request
+
+Report a security issue privately with
+[Report a vulnerability](https://github.com/dhanukanuwan/astro-redirect-sync/security/advisories/new)
+on GitHub, not in a public issue:
+[SECURITY.md](https://github.com/dhanukanuwan/astro-redirect-sync/blob/main/SECURITY.md) says what to
+include. For a bug or a feature request,
+[open an issue](https://github.com/dhanukanuwan/astro-redirect-sync/issues/new/choose) and choose the
+form.
+
 ## For developers
 
 Request signing (`sign()`, `verify()`), the WordPress client (`wordpressClient()`) and the rules every

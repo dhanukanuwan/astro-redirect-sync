@@ -37,6 +37,26 @@ the Astro site applies each change within about a minute, with no rebuild and no
    with step-by-step instructions for Node, Cloudflare, Netlify and Vercel, and a troubleshooting
    section.
 
+## Report a bug, a security issue or a feature request
+
+- **A security issue:** please don't open an issue, because issues are public. Report it privately
+  under this repository's **Security** tab, with **Report a vulnerability**
+  ([the report form](https://github.com/dhanukanuwan/astro-redirect-sync/security/advisories/new)).
+  [SECURITY.md](SECURITY.md) says what to include and what happens next.
+- **A bug:** check the
+  [troubleshooting section](packages/astro-redirect-sync#troubleshooting) first. If it doesn't
+  help,
+  [open a bug report](https://github.com/dhanukanuwan/astro-redirect-sync/issues/new?template=bug_report.yml).
+  Never paste the shared secret or your store's credentials in an issue.
+- **A feature request:**
+  [open a feature request](https://github.com/dhanukanuwan/astro-redirect-sync/issues/new?template=feature_request.yml),
+  and say what you're trying to do as well as the change you have in mind.
+
+A problem on the Astro site belongs here, and a problem in WordPress (the plugin's settings screen,
+its sync status, WP-CLI) in
+[the plugin's repository](https://github.com/dhanukanuwan/wpdoctor-redirection-sync-for-astro/issues/new/choose).
+If you can't tell, open it in either, and we'll move it.
+
 ## For developers
 
 - [docs/development.md](docs/development.md): setting up the repository, the test suites (parity with
