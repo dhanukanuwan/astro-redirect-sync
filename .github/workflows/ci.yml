@@ -116,6 +116,25 @@ jobs:
           UPSTASH_URL: http://127.0.0.1:8079
           UPSTASH_TOKEN: storage-services-token
 
+  benchmark:
+    # The synthetic benchmark (benchmark/README.md): its figures go to the job summary and an
+    # artifact. They only inform, so no threshold fails the job; a wrong answer from the matcher does.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Benchmark
+        run: pnpm bench --json benchmark-results.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: benchmark-results
+          path: benchmark-results.json
+
   php:
     # The PHP side of the parity harness, which runs inside WordPress with Redirection.
     runs-on: ubuntu-latest

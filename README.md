@@ -45,6 +45,7 @@ pnpm e2e node       # the e2e suite: examples/astro-node against WordPress with 
 pnpm e2e cloudflare # the same with examples/astro-cloudflare, in workerd through astro preview
 pnpm e2e:plugin     # gets the WordPress plugin for the e2e suite again (pnpm e2e gets it once)
 pnpm astro-add      # astro add in a fresh site, with the packed packages from Verdaccio in Docker
+pnpm bench          # the synthetic benchmark: rule set size, load and match times (benchmark/)
 pnpm contract:check # contract/ is up to date with the corpus, the signing reference and the payload and notify examples
 pnpm contract:update # rewrites contract/signing.json, contract/payload.json and contract/notify.json
 pnpm check          # everything above that needs no Docker, in order
@@ -143,6 +144,14 @@ the site, and serves it: without `WPDOCTOR_WORDPRESS_URL` the sync route says to
 a notify pulls the rules and the site redirects. `astro add` writes the integration with no
 options, as `wpdoctorredirectSync()`, the name Astro makes from the package's.
 
+### Benchmark
+
+`pnpm bench` measures, on invented rule sets of 1,000, 5,000 and 10,000 rules, the payload's size
+raw and gzipped, the time a site takes to check and index the rules, and the time to match a
+request (p50 and p99). It checks every answer before it times anything. CI runs it and puts the
+figures in the job summary, without failing on them; `pnpm check` runs a quick version. See
+[benchmark/README.md](benchmark/README.md).
+
 ### Contract with the plugin
 
 `contract/` holds the test data the WordPress plugin is held to: the parity corpus
@@ -175,6 +184,19 @@ Add one with every change that users will notice:
 ```sh
 pnpm changeset
 ```
+
+The Release workflow (`.github/workflows/release.yml`) runs on every push to `main`. While
+changesets are waiting, it keeps a "Version packages" pull request up to date, with the new
+versions and changelogs, and runs CI on it. Merging that pull request releases:
+`scripts/release-packages.sh` publishes each package whose version isn't on npm yet, the core
+first, with provenance through npm trusted publishing (no npm token is stored), and tags each
+`<name>@<version>`, such as `@wpdoctor/astro-redirect-sync@0.1.0`. There are no GitHub releases
+here: the plugin repository's are the only ones users see. Only a run on `main` publishes.
+
+For a dry run, push to a branch under `release-dry-run/`, or run the workflow by hand: it applies
+the waiting changesets without committing them, runs `npm publish --dry-run` (the versions and each
+tarball's contents) and prints the tags it would push. `sh scripts/release-packages.sh --dry-run`
+does the same locally, after `pnpm version-packages` and `pnpm build`.
 
 The plugin is versioned and released in its own repository.
 

@@ -232,7 +232,8 @@ export function storageContract(
 				expect(await storage.list('rules.v1')).toEqual(['rules.v1']);
 			});
 
-			test('gives every key, past the first page of any store', async () => {
+			// 1,001 writes: Miniflare's KV took up to 9 s for them on a slow CI runner.
+			test('gives every key, past the first page of any store', { timeout: 30_000 }, async () => {
 				const keys = Array.from({ length: 1001 }, (_, index) => `many:${String(index).padStart(4, '0')}`);
 				await Promise.all(keys.map((key) => storage.set(key, '')));
 				expect(sorted(await storage.list('many:'))).toEqual(keys);

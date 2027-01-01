@@ -21,12 +21,12 @@ export default defineConfig({
 		},
 	},
 	test: {
-		include: ['packages/*/test/**/*.test.ts', 'parity/test/**/*.test.mjs'],
+		include: ['packages/*/test/**/*.test.ts', 'parity/test/**/*.test.mjs', 'benchmark/test/**/*.test.mjs'],
 		// Tests against real services (Redis) run apart: vitest.services.config.ts.
 		exclude: [...configDefaults.exclude, '**/*.services.test.ts'],
 		coverage: {
 			provider: 'v8',
-			include: ['packages/*/src/**/*.ts', 'parity/lib/**/*.mjs'],
+			include: ['packages/*/src/**/*.ts', 'parity/lib/**/*.mjs', 'benchmark/lib/**/*.mjs'],
 			reporter: ['text', 'json-summary'],
 			thresholds: {
 				lines: 90,
