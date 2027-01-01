@@ -10,6 +10,7 @@ import { envField } from 'astro/config';
 import { WORDPRESS_URL_VARIABLE, toExclusion, type RuntimeSettings } from '../runtime/settings.js';
 import { SECRET_VARIABLE } from '../runtime/sync.js';
 import type { StorageDescriptor } from '../storage/descriptor.js';
+import { memory } from '../storage/descriptors.js';
 import { resolveOptions, type RedirectSyncOptions, type ResolvedOptions } from './options.js';
 
 const PACKAGE = '@wpdoctor/astro-redirect-sync';
@@ -42,6 +43,42 @@ export function pagesFolder(config: Pick<AstroConfig, 'root' | 'srcDir'>): strin
 /** This module's own folder's files, which Astro imports by path. */
 function own(file: string): string {
 	return fileURLToPath(new URL(file, import.meta.url));
+}
+
+/**
+ * Hosts that run a site in many instances at once, by their adapter's name, with the shared store
+ * that suits each. Vercel's adapter was named `@astrojs/vercel/serverless` before version 8.
+ */
+const MANY_INSTANCE_HOSTS = [
+	{
+		adapter: '@astrojs/cloudflare',
+		host: 'Cloudflare',
+		instances: 'isolate',
+		store: "cloudflareKV({ binding: 'REDIRECTS' })",
+	},
+	{ adapter: '@astrojs/netlify', host: 'Netlify', instances: 'function instance', store: 'netlifyBlobs()' },
+	{ adapter: '@astrojs/vercel', host: 'Vercel', instances: 'function instance', store: 'upstash()' },
+] as const;
+
+/**
+ * The warning for a site that keeps its rules in memory() on a host that runs many instances,
+ * or undefined. WordPress's notify reaches one instance; the others would keep the rules they have
+ * until they restart. pollInterval makes each instance check WordPress itself, as the README says.
+ */
+export function memoryStoreWarning(options: ResolvedOptions, adapterName: string | undefined): string | undefined {
+	if (adapterName === undefined || options.pollInterval !== undefined) {
+		return undefined;
+	}
+	if (options.storage.entrypoint !== memory().entrypoint) {
+		return undefined;
+	}
+	const found = MANY_INSTANCE_HOSTS.find(
+		({ adapter }) => adapterName === adapter || adapterName.startsWith(`${adapter}/`),
+	);
+	if (found === undefined) {
+		return undefined;
+	}
+	return `storage is memory(), which keeps the rules in each server instance's memory. On ${found.host} every ${found.instances} has its own, and WordPress's notify reaches only one of them: the others keep the rules they have until they restart. Give the integration a shared store, such as storage: ${found.store}, or set pollInterval so that every instance checks WordPress itself.`;
 }
 
 /** The paths the middleware leaves alone: Astro's own, and the sync route's. */
@@ -220,6 +257,11 @@ export default function redirectSync(options: RedirectSyncOptions = {}): AstroIn
 					logger.warn(
 						'Redirects need on-demand rendering: add an adapter, such as @astrojs/node. Without one there is no sync route and no middleware; isRedirected() and the rest of @wpdoctor/astro-redirect-sync/runtime still work in prerendered pages, with the rules read from WordPress at build time.',
 					);
+					return;
+				}
+				const memoryWarning = memoryStoreWarning(resolved, config.adapter?.name);
+				if (memoryWarning !== undefined) {
+					logger.warn(memoryWarning);
 				}
 			},
 		},
