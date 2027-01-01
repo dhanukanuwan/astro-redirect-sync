@@ -106,11 +106,9 @@ nothing.
 The suite's WordPress is a wp-env of its own (`.wp-env.e2e.json`, http://localhost:8892), so it can
 run next to parity's. Each run resets its database. The plugin comes from its repository
 (`scripts/e2e-plugin.sh`): the zip of its latest release, or, while it has none, a zip built from
-its `main` branch. That needs read access to the repository through `gh`, and Composer for the
-build. `E2E_PLUGIN_ZIP=<zip>` or `E2E_PLUGIN_SOURCE=<checkout>` uses another, such as a branch of
+its `main` branch. That needs `gh` and, for the build, Composer. `E2E_PLUGIN_ZIP=<zip>` or `E2E_PLUGIN_SOURCE=<checkout>` uses another, such as a branch of
 the plugin, and `E2E_PLUGIN_BRANCH=<branch>` builds the zip from that branch of its repository when
-it has one. In CI the `CROSS_REPO_READ_TOKEN` secret gives the access while the repositories are
-private, and a pull request sets `E2E_PLUGIN_BRANCH` to its own branch. So for a change to the
+it has one. In CI a pull request sets `E2E_PLUGIN_BRANCH` to its own branch. So for a change to the
 contract, give the plugin's side a branch of the same name: this repository's e2e runs against it
 before it is merged.
 
