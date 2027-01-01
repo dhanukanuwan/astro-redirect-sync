@@ -5,7 +5,7 @@ The shared code of
 which applies the WordPress Redirection plugin's redirects on a headless Astro site. Published by
 [WPDoctor](https://wpdoctor.se/). It is only for those redirects.
 
-**Status:** in development. Nothing is released yet.
+**Documentation:** [wpdoctor.se/en/docs/redirect-sync](https://wpdoctor.se/en/docs/redirect-sync/).
 
 ## Do you need it?
 
@@ -25,7 +25,8 @@ It uses only web APIs, so it runs on Node 22.23.4 or later, Cloudflare Workers a
 ## Storage adapters
 
 Each adapter turns a client you already have into the store the integrations use. Give the result to
-`@wpdoctor/astro-redirect-sync` from a store module, as its README shows. A store of your own can also
+`@wpdoctor/astro-redirect-sync` from a store module, as its README and the documentation's
+[Astro reference](https://wpdoctor.se/en/docs/redirect-sync/astro/) show. A store of your own can also
 be any object with these methods:
 
 ```ts
