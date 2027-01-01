@@ -45,6 +45,7 @@ pnpm e2e node       # the e2e suite: examples/astro-node against WordPress with 
 pnpm e2e cloudflare # the same with examples/astro-cloudflare, in workerd through astro preview
 pnpm e2e:plugin     # gets the WordPress plugin for the e2e suite again (pnpm e2e gets it once)
 pnpm astro-add      # astro add in a fresh site, with the packed packages from Verdaccio in Docker
+pnpm bench          # the synthetic benchmark: rule set size, load and match times (benchmark/)
 pnpm contract:check # contract/ is up to date with the corpus, the signing reference and the payload and notify examples
 pnpm contract:update # rewrites contract/signing.json, contract/payload.json and contract/notify.json
 pnpm check          # everything above that needs no Docker, in order
@@ -142,6 +143,14 @@ both packages are installed and that `astro.config.mjs` has the adapter and the 
 the site, and serves it: without `WPDOCTOR_WORDPRESS_URL` the sync route says to set it, and with it
 a notify pulls the rules and the site redirects. `astro add` writes the integration with no
 options, as `wpdoctorredirectSync()`, the name Astro makes from the package's.
+
+### Benchmark
+
+`pnpm bench` measures, on invented rule sets of 1,000, 5,000 and 10,000 rules, the payload's size
+raw and gzipped, the time a site takes to check and index the rules, and the time to match a
+request (p50 and p99). It checks every answer before it times anything. CI runs it and puts the
+figures in the job summary, without failing on them; `pnpm check` runs a quick version. See
+[benchmark/README.md](benchmark/README.md).
 
 ### Contract with the plugin
 

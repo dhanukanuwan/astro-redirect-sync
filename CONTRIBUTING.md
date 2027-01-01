@@ -49,6 +49,7 @@ own feature works.
    - the package build, `publint`, and Are the Types Wrong
    - the package smoke test: the packed packages install into a minimal Astro 7 site with the Node
      adapter and the integration, which builds and answers a page, a redirect and the sync route
+   - a quick run of the benchmark, which checks the matcher's answers on a synthetic rule set
 2. **`pnpm check:full` passes.** It runs `pnpm check`, then, with Docker:
    - the storage adapters' contract suite against real services (`sh scripts/test-services.sh`):
      `redis()` with node-redis and ioredis against Redis, and with Upstash's REST client against
@@ -60,8 +61,8 @@ own feature works.
      repository through `gh`.
    - `astro add` in a fresh site, with the packages from a local registry (`pnpm astro-add`).
 3. **CI is green** on the pull request. CI runs the tests and the package smoke test on Node 22, 24 and 26, the storage
-   suite against Redis and serverless-redis-http service containers, parity, the e2e suite, and
-   `astro add`.
+   suite against Redis and serverless-redis-http service containers, parity, the e2e suite,
+   `astro add`, and the benchmark, whose figures only inform.
 4. **Tests cover the change.** Every new behavior has a test. No skipped or focused tests, and no
    PHPStan baseline. A `phpcs:ignore`, `@ts-expect-error` or `eslint-disable` carries a comment
    that says why.

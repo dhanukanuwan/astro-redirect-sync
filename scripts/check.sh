@@ -46,6 +46,8 @@ run 'Vitest with coverage' $PNPM test
 run 'Contract files' $PNPM contract:check
 run 'Package build, publint and Are the Types Wrong' $PNPM check:packages
 run 'Package smoke test' sh scripts/smoke-packages.sh
+# Checks the matcher's answers on a small synthetic rule set; CI runs the full benchmark.
+run 'Benchmark, quick run' node benchmark/run.mjs --quick
 
 if [ "$FULL" = yes ]; then
 	run 'Storage adapters against Redis and Upstash REST (Docker)' sh scripts/test-services.sh
