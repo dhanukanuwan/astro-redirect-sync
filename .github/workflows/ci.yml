@@ -222,9 +222,7 @@ jobs:
   e2e:
     # An example site against WordPress with Redirection and the WPDoctor plugin, in wp-env: rules
     # changed through Redirection's REST API must reach the site (e2e/run.mjs). The plugin comes
-    # from its repository, which the CROSS_REPO_READ_TOKEN secret can read while it is private;
-    # secrets are not available to pull requests from forks.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # from its public repository.
     name: e2e (${{ matrix.site }})
     runs-on: ubuntu-latest
     strategy:
@@ -248,7 +246,7 @@ jobs:
       - name: The WordPress plugin (the pull request's branch, else its latest release, or main)
         run: pnpm e2e:plugin
         env:
-          GH_TOKEN: ${{ secrets.CROSS_REPO_READ_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           # A contract change: the plugin's side, on a branch of the same name (scripts/e2e-plugin.sh).
           E2E_PLUGIN_BRANCH: ${{ github.head_ref }}
       - name: e2e suite

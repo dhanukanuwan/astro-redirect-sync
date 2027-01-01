@@ -4,8 +4,8 @@
 #
 # The plugin comes from its own repository: the zip of its latest release, or, while it has none,
 # a zip built from its main branch with the repository's own scripts/build-plugin-zip.sh. That
-# build needs Node, Composer and git. gh reads the repository, with GH_TOKEN when set (in CI, a
-# token that can read it while the repositories are private).
+# build needs Node, Composer and git. gh reads the repository, with GH_TOKEN when set (in CI, the
+# workflow's own token).
 #
 # A change to the contract needs both repositories at once: each checks the other's side. So when
 # E2E_PLUGIN_BRANCH names a branch the plugin's repository has, the zip is built from that branch
