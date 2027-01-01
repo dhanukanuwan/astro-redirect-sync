@@ -20,9 +20,10 @@ composer install
 pnpm wp-env start   # WordPress on http://localhost:8890 (admin / password), with Redirection
 ```
 
-The [README](README.md#development) lists every command.
+[docs/development.md](docs/development.md) lists every command, and
+[docs/how-it-works.md](docs/how-it-works.md) describes how the packages work inside.
 
-`@wpdoctor/astro-redirect-sync` imports `@wpdoctor/astro-wp-core` through its build, so run
+`@wpdoctor/astro-redirect-sync` imports `@wpdoctor/astro-redirect-sync-core` through its build, so run
 `pnpm build` after changing the core and before type-checking or linting (`pnpm check` does). The
 tests run on the core's source, so they don't need it.
 
@@ -32,8 +33,8 @@ tests run on the core's source, so they don't need it.
 - Pull requests are squash-merged once every CI job is green. Never merge on red.
 - Commit messages say what changed and why, in plain words. No co-author or "Generated with"
   trailers.
-- Merging the "Version packages" pull request publishes the packages to npm (see Releases in the
-  README). Leave it open until the release is meant to go out.
+- Merging the "Version packages" pull request publishes the packages to npm (see
+  [Releases](docs/development.md#releases)). Leave it open until the release is meant to go out.
 
 ## Definition of done
 
@@ -69,11 +70,13 @@ own feature works.
    PHPStan baseline. A `phpcs:ignore`, `@ts-expect-error` or `eslint-disable` carries a comment
    that says why.
 5. **A changeset** (`pnpm changeset`) is added when users will notice the change.
-6. **Docs follow the code.** A changed option, command, hook or endpoint is updated in the README.
+6. **Docs follow the code.** What users see or set up (an option, a message, a step) is updated in
+   the package's README, with its fix in Troubleshooting if it is an error. Internals go in
+   `docs/how-it-works.md`, and tooling in `docs/development.md`.
 7. **The leak check is clean.** All fixtures and examples use invented data, such as `example.com`.
 
 ## The leak check
 
 A pre-commit hook, a commit-message hook and CI check every change against a private list of
 forbidden text. Without the list, set `LEAK_CHECK_SKIP=1` to skip the local hooks; CI still runs
-the check. See the [README](README.md#leak-check).
+the check. See [Leak check](docs/development.md#leak-check).

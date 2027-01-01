@@ -16,10 +16,10 @@
   "homepage": "https://wpdoctor.se/",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/dhanukanuwan/astro-headless-bridge.git",
+    "url": "git+https://github.com/dhanukanuwan/astro-redirect-sync.git",
     "directory": "packages/astro-redirect-sync"
   },
-  "bugs": "https://github.com/dhanukanuwan/astro-headless-bridge/issues",
+  "bugs": "https://github.com/dhanukanuwan/astro-redirect-sync/issues",
   "type": "module",
   "sideEffects": false,
   "engines": {
@@ -68,7 +68,7 @@
     "check:package": "publint --strict && attw --pack . --profile esm-only"
   },
   "dependencies": {
-    "@wpdoctor/astro-wp-core": "workspace:^"
+    "@wpdoctor/astro-redirect-sync-core": "workspace:^"
   },
   "devDependencies": {
     "@astrojs/node": "^11.2.3",

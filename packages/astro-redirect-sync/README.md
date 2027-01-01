@@ -1,219 +1,310 @@
 # @wpdoctor/astro-redirect-sync
 
-Applies the WordPress [Redirection](https://redirection.me/) plugin's rules in a headless Astro
-site, kept in sync within about a minute of every change. Published by
-[WPDoctor](https://wpdoctor.se/). It works with the WordPress plugin
-[WPDoctor Redirection Sync for Astro](https://github.com/dhanukanuwan/wpdoctor-redirection-sync-for-astro).
-
-It needs Astro 7 and Node 22.23.4 or later, Astro 7's own minimum; it is tested on Node 22, 24 and 26.
+Applies the redirects you manage in the WordPress [Redirection](https://redirection.me/) plugin on a
+headless Astro site, and keeps them in sync within about a minute of every change. Published by
+[WPDoctor](https://wpdoctor.se/).
 
 **Status:** in development. Nothing is released yet.
 
-## Setup
+## Why this exists
 
-The quickest way is `astro add`, with an adapter if the site has none: redirects are answered on
-demand.
+Many sites use WordPress as a headless CMS: editors write in WordPress, and an Astro site shows the
+pages to visitors. Visitors never reach WordPress, so the redirects editors make in the Redirection
+plugin stop working. A visitor who opens an old link gets a 404 from the Astro site.
+
+The usual workarounds all take redirects out of editors' hands. Developers copy the rules into
+`astro.config.mjs` or the host's redirect file, and every change then waits for a developer and a
+deploy.
+
+This package, with the WordPress plugin
+[WPDoctor Redirection Sync for Astro](https://github.com/dhanukanuwan/wpdoctor-redirection-sync-for-astro),
+fixes that:
+
+- Editors keep managing redirects in Redirection, as they always have.
+- The Astro site applies every change within about a minute, with no rebuild and no deploy.
+- Each redirect behaves as it does in WordPress: same match, same target, same status. The matching
+  is tested against Redirection itself, on thousands of rules and URLs.
+
+The package does only this. It works only with the Redirection plugin and the WPDoctor plugin, and it
+doesn't fetch posts, pages or anything else from WordPress for your site.
+
+## How it works, in short
+
+1. An editor changes a redirect in Redirection.
+2. The WordPress plugin sends your Astro site a signed notice to the **sync route**, a small endpoint
+   this package adds (`/_wpdoctor/redirect-sync`).
+3. The Astro site fetches the new rules from WordPress and keeps them in a **store**: memory, or a
+   shared store such as Cloudflare KV, Redis or Netlify Blobs when the site runs on many servers.
+4. The package's middleware answers every request that matches a rule with the redirect, before your
+   pages run. Other requests go on to your site as before.
+
+## What you need
+
+- **Astro 7**, on **Node 22.23.4** or later (Astro 7's own minimum).
+- **An adapter**, such as `@astrojs/node`, `@astrojs/cloudflare`, `@astrojs/netlify` or
+  `@astrojs/vercel`: redirects are answered on demand, so the site needs a server. Your pages can
+  still be prerendered.
+- **WordPress with the Redirection plugin and the WPDoctor Redirection Sync for Astro plugin.**
+  Follow steps 1 to 3 of the
+  [plugin's setup](https://github.com/dhanukanuwan/wpdoctor-redirection-sync-for-astro#install-and-set-up)
+  first, so that you have the **shared secret**.
+- The two sites must reach each other. WordPress sends requests to the Astro site's public address
+  over `https`. The Astro site's server fetches the rules from WordPress's address.
+
+## Install and set up
+
+### Step 1: Get the secret from WordPress
+
+In WordPress, go to **Settings → Redirection Sync for Astro**, press **Generate a secret** under
+**Shared secret**, and copy it. It is shown only once. If you missed it, press **Replace the secret**.
+
+### Step 2: Install the package for your host
+
+Pick your host. Each section installs the package and chooses where the rules are kept.
+
+#### Node, on one server
 
 ```sh
 npx astro add node @wpdoctor/astro-redirect-sync
 ```
 
-It installs the package and adds the integration to `astro.config.mjs` with no options:
-`wpdoctorredirectSync()`, the name Astro makes from the package's. The site then reads the WordPress
-site's address from the server environment variable `WPDOCTOR_WORDPRESS_URL`, and keeps the rules in
-memory. That suits one Node server. On Cloudflare, Netlify or Vercel, which run a site in many
-instances, give the integration a shared store first (see [Storage](#storage)): a notify reaches
-only one instance, so with `memory()` the others keep the rules they have. The build warns when
-such a site is left on `memory()`. For Cloudflare:
+That's all for the config. `astro add` installs the package and adds `wpdoctorredirectSync()` to
+`astro.config.mjs`. With no options, the rules are kept in the server's memory, which is right for one
+Node process.
+
+#### Node, on several servers or processes
+
+A notice from WordPress reaches only one server, so they need a shared store. With Redis:
+
+```sh
+npx astro add node @wpdoctor/astro-redirect-sync
+npm install redis
+```
+
+Then give the integration the store, in `astro.config.mjs`:
+
+```js
+import node from '@astrojs/node';
+import { defineConfig } from 'astro/config';
+import redirectSync, { redis } from '@wpdoctor/astro-redirect-sync';
+
+export default defineConfig({
+  adapter: node({ mode: 'standalone' }),
+  integrations: [redirectSync({ storage: redis() })],
+});
+```
+
+`redis()` reads the database's address from the environment variable `REDIS_URL` when the server
+starts (step 3).
+
+#### Cloudflare Workers
 
 ```sh
 npx astro add cloudflare @wpdoctor/astro-redirect-sync
 ```
 
-Then, in `astro.config.mjs`, give the integration the store:
+A Worker runs in many places at once, so keep the rules in Workers KV. In `astro.config.mjs`:
 
 ```js
-import wpdoctorredirectSync, { cloudflareKV } from '@wpdoctor/astro-redirect-sync';
-// ...
-integrations: [wpdoctorredirectSync({ storage: cloudflareKV({ binding: 'REDIRECTS' }) })],
-```
-
-and declare its namespace in `cloudflare.config.ts`, with `REDIRECTS: bindings.kv()` in `env`.
-Go on from step 3. Or, by hand:
-
-1. Install the package, and an adapter if the site has none.
-
-   ```sh
-   npm install @wpdoctor/astro-redirect-sync @astrojs/node
-   ```
-
-2. Add the integration to `astro.config.mjs`, with the WordPress site's address and a store
-   (see [Storage](#storage)):
-
-   ```js
-   import node from '@astrojs/node';
-   import { defineConfig } from 'astro/config';
-   import redirectSync, { memory } from '@wpdoctor/astro-redirect-sync';
-
-   export default defineConfig({
-     adapter: node({ mode: 'standalone' }),
-     integrations: [redirectSync({ wordpressUrl: 'https://cms.example.com', storage: memory() })],
-   });
-   ```
-
-3. Give the server the secret it shares with WordPress, in the environment variable
-   `WPDOCTOR_SECRET`: the same value as the plugin's, 32 bytes or more. The integration declares it
-   as an optional server secret with `astro:env`, so it is read at runtime and never written into
-   the build. On Cloudflare, declare it with `bindings.secret()` in `cloudflare.config.ts`.
-   Without the `wordpressUrl` option, give the server `WPDOCTOR_WORDPRESS_URL` the same way. On
-   Cloudflare the address isn't secret, so it can also be a text binding with its value in
-   `cloudflare.config.ts`: `WPDOCTOR_WORDPRESS_URL: bindings.text('https://cms.example.com')`. Until
-   the server has an address, the site serves its pages, redirects nothing, and the sync route
-   answers 502 and names the variable.
-4. In WordPress, under **Settings → Redirection Sync for Astro**, add the site's address to the
-   frontend URLs, with its `base` if it has one.
-
-From then on, every change to the rules in Redirection reaches the site within about a minute.
-
-## Options
-
-| Option               | Default                    | What it does                                                                                                                                                                                    |
-| -------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `wordpressUrl`       | `WPDOCTOR_WORDPRESS_URL`   | The WordPress site's address, such as `https://cms.example.com`. Without it, the server environment variable `WPDOCTOR_WORDPRESS_URL` is read at runtime, so each environment can have its own. |
-| `restUrl`            | `{wordpressUrl}/wp-json/`  | The REST API's root, for a site without pretty permalinks: `https://cms.example.com/?rest_route=/`.                                                                                             |
-| `storage`            | `memory()`                 | Where the rules are kept. See [Storage](#storage).                                                                                                                                              |
-| `syncPath`           | `/_wpdoctor/redirect-sync` | Where the sync route answers, under the site's `base`. It must be the same as the plugin's **Sync path** setting.                                                                               |
-| `exclude`            | none                       | Paths the middleware leaves alone, besides Astro's own and the sync route: a path such as `/api` (it and every path below it), or a regular expression tested against the path.                 |
-| `forwardQueryOnMiss` | `false`                    | When no rule matches a request with a query string, try again without its extra parameters and carry them to the target. Off, requests match as they do in WordPress.                           |
-| `redirectBy`         | `'redirection'`            | The `X-Redirect-By` header's value, or `false` for none.                                                                                                                                        |
-| `checkInterval`      | `30`                       | Seconds between each server instance's checks of the store for new rules.                                                                                                                       |
-| `pollInterval`       | none                       | Seconds between checks with WordPress itself, for a store that no notify reaches, such as `memory()` on several instances.                                                                      |
-| `middleware`         | `'pre'`                    | `'pre'` adds the middleware before the site's. `false` adds none: place `redirectMiddleware()` yourself (see [the runtime module](#the-runtime-module)).                                        |
-
-A wrong option stops the build with a message that names it. Credentials never go in the options:
-they are written into the server bundle.
-
-## How it stays current
-
-- When the rules change, the WordPress plugin sends a signed notify to the sync route. The route
-  pulls the rules from WordPress, writes them to the store, and uses them at once.
-- Every server instance keeps the rules in memory, and checks the store's version at most every
-  `checkInterval` seconds, after answering, so a request never waits for it.
-- An instance with no rules yet reads them from the store, or else from WordPress, and fills an
-  empty store.
-- When WordPress or the store fails, the rules in memory stay in use. With none at all, nothing
-  redirects, and the instance tries again 10 seconds later.
-
-## The sync route
-
-`POST {base}{syncPath}`, injected by the integration. It answers as the plugin expects
-(`contract/notify.json` in the repository):
-
-| Status | When                                                                                                   |
-| ------ | ------------------------------------------------------------------------------------------------------ |
-| 200    | The rules are pulled and stored: `{ version, count, changed, uncompilable, trailingSlash }`            |
-| 401    | The signature failed. `expired` or `future` means the clocks disagree, not the secret                  |
-| 503    | `WPDOCTOR_SECRET` isn't set, or is shorter than 32 bytes                                               |
-| 502    | WordPress couldn't give the rules (or the site has no address for it), or the store couldn't take them |
-| 405    | Anything but `POST`                                                                                    |
-
-The signature covers the method, the path and the body, and is good for 5 minutes. A notify sent
-again within them is answered again, which is harmless: a sync only pulls.
-
-## Things to know
-
-- **Server output.** Without an adapter the integration adds no route and no middleware, and the
-  build warns. The runtime module still works in prerendered pages, with the rules read from
-  WordPress at build time.
-- **Prerendered pages** are served before any middleware runs, so a rule for the URL of one has no
-  effect. Most redirects are for URLs that no longer exist, which reach the middleware.
-- **The 404 page** is rendered on demand: the integration makes it so, and says so in the build.
-  A request that no page answers gets the 404 page, and a prerendered one is served as a file
-  without middleware, so no URL that no longer exists would be redirected. This holds with
-  `middleware: false` too, for the site's own `redirectMiddleware()`.
-- **`base`.** Rules are matched against the path as requested, the base included.
-- **`trailingSlash`** decides which paths reach the redirects: see
-  [Trailing slashes](#trailing-slashes).
-- **Edge middleware** on Netlify or Vercel runs apart from the functions, so it can't share a
-  `memory()` store with the sync route. Use a shared store there.
-
-## Trailing slashes
-
-Keep `trailingSlash` at Astro's default, `'ignore'`, and Redirection's "Ignore trailing slashes"
-switched on, its default. Then every rule redirects as it does in WordPress, however its source
-is written: `/old-page` and `/old-page/` alike.
-
-With `'always'` or `'never'`, Astro redirects a path it spells otherwise itself, before any
-middleware runs: `'always'` adds the trailing slash, unless the last segment has a file extension,
-and `'never'` takes it away. A rule sees only the path Astro redirected to. With "Ignore trailing
-slashes" on, it still matches that, one redirect later. With it off, a rule whose source has the
-other spelling never fires, though it works in WordPress:
-
-| `trailingSlash` | A rule with "Ignore trailing slashes" off never fires when      | Such as                 |
-| --------------- | --------------------------------------------------------------- | ----------------------- |
-| `'always'`      | Its source doesn't end with `/` and has no file extension       | `/old-page`, `^/old$`   |
-| `'never'`       | Its source ends with `/`                                        | `/old-page/`, `^/old/$` |
-| any             | Its source ends with two slashes or more, which Astro collapses | `/old-page//`           |
-
-Astro leaves `/` alone, and paths that start with `/_`, `/@`, `/.` or `//`, so rules for those
-always fire.
-
-**The integration finds these rules for you.** On every sync it checks the rules against the
-site's `trailingSlash`, and:
-
-- answers with their IDs, in `trailingSlash.unreachable`: the WordPress plugin lists them on its
-  status panel, each linked to the rule in Redirection, with how to fix it;
-- logs a warning that names them, such as
-  `1 Redirection rule never fires on this site: with trailingSlash: 'always', Astro redirects every path it matches to the same path with a trailing slash before the middleware runs, and it doesn't match that one. Rule: 12 (/old-page). …`
-
-To fix one, switch on "Ignore trailing slashes" in the rule, or write its source the way the site
-spells paths. For a regex rule, make the slash optional: end the pattern with `/?$`. For a regex
-rule, the integration reports only what it can be sure of from the pattern. One anchored with
-`^/` and `$` that can't match a `?`, such as `^/archive/(\d+)$`, is checked; one such as
-`^/shop/(.*)$`, which can, isn't.
-
-With `'always'`, Astro also answers the sync route only with a trailing slash, and the plugin
-doesn't follow redirects. Give `syncPath` a file extension, such as `/_wpdoctor/redirect-sync.json`,
-here and in the plugin's Sync path setting. The build stops and says so otherwise.
-
-## Storage
-
-The integration keeps the rules it pulls from WordPress in a store that every instance of the site
-can read. Choose one with the `storage` option, in `astro.config.mjs`:
-
-```js
+import cloudflare from '@astrojs/cloudflare';
+import { defineConfig } from 'astro/config';
 import redirectSync, { cloudflareKV } from '@wpdoctor/astro-redirect-sync';
 
 export default defineConfig({
-  integrations: [
-    redirectSync({ wordpressUrl: 'https://cms.example.com', storage: cloudflareKV({ binding: 'REDIRECTS' }) }),
-  ],
+  adapter: cloudflare(),
+  integrations: [redirectSync({ storage: cloudflareKV({ binding: 'REDIRECTS' }) })],
 });
 ```
 
-| Value                                         | Host                    | What it needs                                                                                                                                                                 |
-| --------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `memory()`                                    | One Node server         | Nothing. With several instances, only the one that gets the notify learns of it: set `pollInterval`, or use a shared store. The build warns on Cloudflare, Netlify or Vercel. |
-| `cloudflareKV({ binding })`                   | Cloudflare Workers      | A KV namespace declared with `bindings.kv()` in `cloudflare.config.ts`.                                                                                                       |
-| `netlifyBlobs({ name? })`                     | Netlify                 | `@netlify/blobs` installed. The store is `wpdoctor-redirect-sync` unless named; reads are strongly consistent.                                                                |
-| `redis({ urlEnv?, keyPrefix? })`              | Node, several instances | `redis` (node-redis) installed, and the database's URL in `REDIS_URL`, or in the variable `urlEnv` names.                                                                     |
-| `upstash({ urlEnv?, tokenEnv?, keyPrefix? })` | Vercel, any host        | `@upstash/redis` installed, and the REST URL and token in `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (or Vercel's `KV_REST_API_URL` and `KV_REST_API_TOKEN`).    |
-| `unstorage(sessionDrivers.x(options))`        | Any                     | An unstorage driver, given as Astro's `sessionDrivers` from `astro/config` give one.                                                                                          |
+Then declare the KV namespace and the secret in `cloudflare.config.ts`:
 
-- **No credentials in the config.** `astro.config.mjs` runs at build time and the store is used in
-  the server, so each value only names a module and its settings, which are written into the
-  server bundle. The modules read URLs and tokens from the environment at runtime. `redis()` and
-  `upstash()` refuse a URL or token where the name of its variable goes. An unstorage driver's
-  options are written into the bundle too, as they are for Astro's sessions.
-- **`keyPrefix`** lets several sites share one Redis database, such as `keyPrefix: 'site-a:'`.
-- **Workers KV through unstorage** (`sessionDrivers.cloudflareKVBinding()`) is refused: that driver
-  looks the binding up where Astro 7 doesn't put it. Use `cloudflareKV({ binding })`.
+```ts
+import { bindings, defineConfig } from 'cf/config';
+
+export default defineConfig({
+  worker: {
+    name: 'my-site',
+    compatibilityDate: '2026-12-01',
+    env: {
+      REDIRECTS: bindings.kv(),
+      WPDOCTOR_SECRET: bindings.secret(),
+    },
+  },
+});
+```
+
+If your project uses `wrangler.jsonc` instead, create a KV namespace in the Cloudflare dashboard
+(**Storage & Databases → KV → Create**) and add it under `kv_namespaces` with the binding
+`REDIRECTS` and the namespace's `id`.
+
+#### Netlify
+
+```sh
+npx astro add netlify @wpdoctor/astro-redirect-sync
+npm install @netlify/blobs
+```
+
+In `astro.config.mjs`:
+
+```js
+import netlify from '@astrojs/netlify';
+import { defineConfig } from 'astro/config';
+import redirectSync, { netlifyBlobs } from '@wpdoctor/astro-redirect-sync';
+
+export default defineConfig({
+  adapter: netlify(),
+  integrations: [redirectSync({ storage: netlifyBlobs() })],
+});
+```
+
+Netlify Blobs needs no setup: the store, `wpdoctor-redirect-sync`, is created on first use.
+
+#### Vercel
+
+```sh
+npx astro add vercel @wpdoctor/astro-redirect-sync
+npm install @upstash/redis
+```
+
+In `astro.config.mjs`:
+
+```js
+import vercel from '@astrojs/vercel';
+import { defineConfig } from 'astro/config';
+import redirectSync, { upstash } from '@wpdoctor/astro-redirect-sync';
+
+export default defineConfig({
+  adapter: vercel(),
+  integrations: [redirectSync({ storage: upstash() })],
+});
+```
+
+Add an Upstash Redis database to the project (Vercel dashboard: **Storage → Create Database →
+Upstash for Redis**). It sets `KV_REST_API_URL` and `KV_REST_API_TOKEN`, which `upstash()` reads.
+Outside Vercel, set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` instead.
+
+### Step 3: Set the environment variables
+
+The server needs two values at runtime. They never go in `astro.config.mjs`, which would write them
+into the build.
+
+| Variable                 | Value                                                                              |
+| ------------------------ | ---------------------------------------------------------------------------------- |
+| `WPDOCTOR_SECRET`        | The secret from step 1. Exactly the same as WordPress's, 32 characters or more.    |
+| `WPDOCTOR_WORDPRESS_URL` | The WordPress site's address, such as `https://cms.example.com`. No trailing path. |
+
+Also set the store's variables from step 2, if it has any (`REDIS_URL`, for example).
+
+How to set them, by host:
+
+- **Node:** put them in the server's environment, with your process manager (systemd, PM2, Docker…),
+  or in a `.env` file next to the site that the start command loads:
+
+  ```sh
+  node --env-file=.env dist/server/entry.mjs
+  ```
+
+  ```sh
+  # .env (keep it out of git)
+  WPDOCTOR_SECRET=paste-the-secret-here
+  WPDOCTOR_WORDPRESS_URL=https://cms.example.com
+  ```
+
+- **Cloudflare:** in the dashboard, **Workers & Pages → your Worker → Settings → Variables and
+  Secrets**: add `WPDOCTOR_SECRET` as a **Secret** and `WPDOCTOR_WORDPRESS_URL` as **Text**. Or from
+  a terminal: `npx wrangler secret put WPDOCTOR_SECRET`. For `astro dev` and `astro preview`, put both
+  in a `.dev.vars` file (keep it out of git). The address isn't secret, so you can also write it in
+  `cloudflare.config.ts`: `WPDOCTOR_WORDPRESS_URL: bindings.text('https://cms.example.com')`.
+- **Netlify:** **Site configuration → Environment variables → Add a variable**, for the Functions
+  scope. Mark `WPDOCTOR_SECRET` as secret.
+- **Vercel:** **Project → Settings → Environment Variables**, for each environment (Production,
+  Preview) that syncs.
+
+Each environment (production, staging) should have its own WordPress and its own secret.
+
+### Step 4: Build and deploy
+
+```sh
+npm run build
+```
+
+Read the build output. It says when something needs fixing (see
+[Build errors and warnings](#build-errors-and-warnings)). This line is expected, and means the 404
+page is kept on demand so that gone pages can be redirected:
+
+```text
+[@wpdoctor/astro-redirect-sync] src/pages/404.astro is rendered on demand, so that redirects also reach paths no page answers: a prerendered 404 page is served without middleware.
+```
+
+Then deploy as you normally do.
+
+### Step 5: Add the site in WordPress and sync
+
+1. In WordPress, go to **Settings → Redirection Sync for Astro**.
+2. Under **Frontend URLs**, enter the Astro site's public address, such as `https://www.example.com`.
+   If the site has a `base` in `astro.config.mjs`, include it: `https://example.com/shop`.
+3. Press **Save Changes**, then **Sync now** at the top.
+4. The **Result** column should say **Synced: new rules**, and **Rules** how many redirects the site
+   holds. If it says something else, see the
+   [plugin's troubleshooting table](https://github.com/dhanukanuwan/wpdoctor-redirection-sync-for-astro#the-result-in-the-sync-status),
+   and the Astro server's log.
+
+### Step 6: Test a redirect
+
+Pick a redirect from **Tools → Redirection** in WordPress, such as `/old-page/` to `/new-page/`:
+
+```sh
+curl -I https://www.example.com/old-page/
+```
+
+You should see:
+
+```http
+HTTP/2 301
+location: /new-page/
+x-redirect-by: redirection
+```
+
+From now on, every change in Redirection reaches the site within about a minute.
+
+## Options
+
+All options are optional. Set them in `astro.config.mjs`: `redirectSync({ … })`.
+
+| Option               | Default                    | What it does                                                                                                                                                                                                         |
+| -------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `storage`            | `memory()`                 | Where the rules are kept. See [Storage](#storage).                                                                                                                                                                   |
+| `wordpressUrl`       | `WPDOCTOR_WORDPRESS_URL`   | The WordPress site's address. Leave it out to read the environment variable at runtime, so each environment can have its own.                                                                                        |
+| `restUrl`            | `{wordpressUrl}/wp-json/`  | The REST API's root, for a WordPress without pretty permalinks: `https://cms.example.com/?rest_route=/`.                                                                                                             |
+| `syncPath`           | `/_wpdoctor/redirect-sync` | Where the sync route answers, under the site's `base`. If you change it, set the same path in the plugin's **Sync path** setting.                                                                                    |
+| `exclude`            | none                       | A list of paths never redirected, besides Astro's own and the sync route. Each is a path such as `'/api'` (it and everything below it), or a regular expression tested against the path: `['/api', /^\/preview\//]`. |
+| `forwardQueryOnMiss` | `false`                    | When no rule matches a URL with a query string, try again without its extra parameters, and add them to the target. Off, URLs match exactly as in WordPress.                                                         |
+| `redirectBy`         | `'redirection'`            | The `X-Redirect-By` header's value, or `false` for none.                                                                                                                                                             |
+| `checkInterval`      | `30`                       | Seconds between each server's checks of the store for new rules.                                                                                                                                                     |
+| `pollInterval`       | none                       | Seconds between checks with WordPress itself. Only for a store that WordPress's notice can't reach, such as `memory()` on several servers.                                                                           |
+| `middleware`         | `'pre'`                    | `'pre'` runs the redirects before your own middleware. `false` adds none, so you place it yourself (see [Placing the middleware yourself](#placing-the-middleware-yourself)).                                        |
+
+A wrong option stops the build with a message that names it.
+
+## Storage
+
+| `storage`                                     | For                     | What it needs                                                                                                                                                               |
+| --------------------------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `memory()`                                    | One Node server         | Nothing.                                                                                                                                                                    |
+| `redis({ urlEnv?, keyPrefix? })`              | Node on several servers | `npm install redis`, and the database's URL in `REDIS_URL` (or in the variable `urlEnv` names).                                                                             |
+| `cloudflareKV({ binding })`                   | Cloudflare Workers      | A KV namespace bound under that name.                                                                                                                                       |
+| `netlifyBlobs({ name? })`                     | Netlify                 | `npm install @netlify/blobs`.                                                                                                                                               |
+| `upstash({ urlEnv?, tokenEnv?, keyPrefix? })` | Vercel, or any host     | `npm install @upstash/redis`, and the REST URL and token in `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`, or Vercel's `KV_REST_API_URL` and `KV_REST_API_TOKEN`. |
+| `unstorage(sessionDrivers.x(options))`        | Any                     | An unstorage driver, given the way Astro's `sessionDrivers` (from `astro/config`) give one.                                                                                 |
+
+- **Several sites, one Redis:** give each its own `keyPrefix`, such as `keyPrefix: 'site-a:'`.
+- **No credentials in the config:** pass the _name_ of a variable (`urlEnv: 'CACHE_URL'`), never its
+  value. The build refuses a URL or token where a variable name goes.
 
 ### A store of your own
 
-Point `storage` at a module of your site whose default export makes a store from
-[`@wpdoctor/astro-wp-core`](../astro-wp-core#storage), or any object with the same `name`, `get`,
-`set`, `delete` and `list`:
+Point `storage` at a module of your site whose default export makes the store, with an adapter from
+[`@wpdoctor/astro-redirect-sync-core`](https://github.com/dhanukanuwan/astro-redirect-sync/tree/main/packages/astro-redirect-sync-core#readme):
 
 ```js
 // astro.config.mjs
@@ -223,7 +314,7 @@ storage: { entrypoint: './src/redirect-storage.ts', config: { prefix: 'site-a:' 
 ```ts
 // src/redirect-storage.ts
 import { Redis } from 'ioredis';
-import { redis } from '@wpdoctor/astro-wp-core';
+import { redis } from '@wpdoctor/astro-redirect-sync-core';
 import type { StorageFactory } from '@wpdoctor/astro-redirect-sync';
 
 const create: StorageFactory<{ prefix: string }> = ({ prefix }, { env }) =>
@@ -232,19 +323,45 @@ const create: StorageFactory<{ prefix: string }> = ({ prefix }, { env }) =>
 export default create;
 ```
 
-It is called once per server instance, with the descriptor's `config` and `env()`, which reads a
-server environment variable at runtime.
+It runs once per server, with the `config` you gave and `env()`, which reads an environment variable
+at runtime.
 
-## The runtime module
+## Trailing slashes
 
-`@wpdoctor/astro-redirect-sync/runtime` gives a site's own code the redirects. It works in a site
-with the integration, which gives it its settings.
+Keep Astro's `trailingSlash` at its default, `'ignore'`, and Redirection's **Ignore trailing
+slashes** switched on, its default. Then every redirect works as in WordPress, with or without a
+slash at the end of the URL.
 
-### Placing the middleware yourself
+With `trailingSlash: 'always'` or `'never'`, Astro adds or removes the slash itself, before the
+redirects run. A redirect whose "Ignore trailing slashes" is off, and whose source is spelled the
+other way, then never fires:
 
-By default the integration adds its middleware before the site's (`order: 'pre'`). To place it
-yourself, for example after a gate of your own, or to change where redirects point, set
-`middleware: false` and add `redirectMiddleware()` to your `sequence()`:
+| `trailingSlash` | A redirect with "Ignore trailing slashes" off never fires when its source |
+| --------------- | ------------------------------------------------------------------------- |
+| `'always'`      | doesn't end with `/` and has no file extension, such as `/old-page`       |
+| `'never'`       | ends with `/`, such as `/old-page/`                                       |
+| any             | ends with two slashes or more, such as `/old-page//`                      |
+
+You don't have to find these yourself: on every sync the package reports them to WordPress, which
+lists them in the sync status with how to fix each, and it logs a warning that names them. To fix
+one, switch on "Ignore trailing slashes" in the redirect, or write its source the way your site
+spells URLs. For a regex redirect, end the pattern with `/?$`.
+
+**With `trailingSlash: 'always'`, change the sync path too.** Astro would answer the sync route only
+with a trailing slash, and WordPress doesn't follow redirects. Give `syncPath` a file extension, here
+and in the plugin's **Sync path** setting:
+
+```js
+redirectSync({ syncPath: '/_wpdoctor/redirect-sync.json' });
+```
+
+The build stops with an error until you do.
+
+## Placing the middleware yourself
+
+By default the redirects run before your own middleware. To run them after it, for example after a
+password gate, or to change where redirects point, set `middleware: false` and add
+`redirectMiddleware()` to your `sequence()`:
 
 ```ts
 // src/middleware.ts
@@ -254,30 +371,25 @@ import { redirectMiddleware } from '@wpdoctor/astro-redirect-sync/runtime';
 export const onRequest = sequence(
   siteGate,
   redirectMiddleware({
+    // Optional: rewrite targets that point at the WordPress address.
     transformLocation: (location) => location.replace('https://cms.example.com/', 'https://www.example.com/'),
   }),
 );
 ```
 
-| Option               | Default           | What it does                                                                                                                                                                       |
-| -------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `transformLocation`  | none              | `(location, url, match) => string \| URL`, sync or async: changes where a redirect points before it is sent. It is given the location as WordPress would send it, even when empty. |
-| `exclude`            | none              | More paths to leave alone, added to the integration's: a path such as `/api` (it and every path below it) or a regular expression tested against the path.                         |
-| `redirectBy`         | the integration's | The `X-Redirect-By` header's value, or `false` for none.                                                                                                                           |
-| `forwardQueryOnMiss` | the integration's | Retry a request without its extra query parameters, and carry them to the target.                                                                                                  |
+| Option               | Default           | What it does                                                                                                 |
+| -------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------ |
+| `transformLocation`  | none              | `(location, url, match) => string \| URL`, sync or async: changes where a redirect points before it is sent. |
+| `exclude`            | none              | A list of more paths to leave alone, added to the integration's.                                             |
+| `redirectBy`         | the integration's | The `X-Redirect-By` header's value, or `false` for none.                                                     |
+| `forwardQueryOnMiss` | the integration's | As the integration's option.                                                                                 |
 
-`transformLocation` is only an option here: a function can't cross from `astro.config.mjs` into the
-server bundle.
+`transformLocation` can only be given here: a function can't go through `astro.config.mjs`.
 
-The middleware answers a request with its rule's status and location, as WordPress does. A target
-that WordPress cleans to nothing is sent the same way: the rule's status with an empty `Location`
-header, unless `transformLocation` replaces it. A request that no rule matches, or that comes while
-there are no rules yet, goes on to the site. Every method is redirected, as in WordPress.
-Prerendered pages are left alone, since their middleware runs at build time.
+## Sitemaps and alternate links
 
-### Sitemaps and alternate links
-
-A sitemap or an `hreflang` link shouldn't list a URL that redirects:
+A sitemap or an `hreflang` link shouldn't list a URL that redirects. The runtime module tells you
+which do:
 
 ```ts
 import { getRedirectIndex, hasRule, isRedirected, redirectFor } from '@wpdoctor/astro-redirect-sync/runtime';
@@ -290,20 +402,88 @@ const index = await getRedirectIndex();
 const listed = urls.filter((url) => index === null || !hasRule(index, url));
 ```
 
-- `redirectFor(url, options?)` takes a path with its query, or a full URL, and gives the redirect
-  the middleware would send (before `transformLocation`), or `null`. Paths the integration
-  leaves alone never redirect.
-- `isRedirected(url, options?)` is `redirectFor()` as a yes or no.
-- `getRedirectIndex(options?)` gives the rules in use, or `null` while there are none.
-- Options: `locals`, the request's `Astro.locals`, so a check of the store that falls due can use the
-  platform's `waitUntil`; and `forwardQueryOnMiss`, the integration's unless given.
+- `redirectFor(url)` gives the redirect a URL would get, or `null`. It takes a path with its query,
+  or a full URL.
+- `isRedirected(url)` is the same as a yes or no.
+- `getRedirectIndex()` gives the rules in use, or `null` before the first sync.
+- Each takes an optional `{ locals: Astro.locals }`, so a store check that falls due can finish after
+  the response on hosts that support it.
 
-## The matcher
+## Things to know
 
-`@wpdoctor/astro-redirect-sync/matcher` is the matching itself, with no Astro: `compileRules()`,
-`matchRule()`, `hasRule()` and `sanitizeLocation()`, for other frameworks and for tests.
+- **Pages that still exist win.** A prerendered page is served before any middleware runs, so a
+  redirect for its URL has no effect. Delete the page, or render it on demand. Most redirects are for
+  URLs that no longer exist, and those always reach the redirects.
+- **The 404 page is rendered on demand**, so that URLs no page answers reach the redirects. The build
+  says so.
+- **`base`:** rules are matched against the full path, the base included. Write the redirects in
+  Redirection with the base.
+- **Netlify and Vercel edge middleware** runs apart from the functions, so it can't share `memory()`
+  with them. Use a shared store there.
+- **Several environments:** give each its own WordPress address and secret. Don't point staging at
+  production's WordPress.
+
+## Troubleshooting
+
+### Build errors and warnings
+
+| The build says                                                                          | What to do                                                                                                       |
+| --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `redirectSync() options: …`                                                             | An option is wrong; the message names it and says what it takes. Fix it in `astro.config.mjs`.                   |
+| `with trailingSlash: 'always', Astro answers … only at …/`                              | Give `syncPath` a file extension, here and in the plugin's Sync path: see [Trailing slashes](#trailing-slashes). |
+| `the storage module … can't be found`                                                   | Install the store's package: `redis`, `@upstash/redis` or `@netlify/blobs`.                                      |
+| `unstorage() can't use the cloudflareKVBinding driver`                                  | Use `cloudflareKV({ binding: 'REDIRECTS' })` instead.                                                            |
+| Warning: `Redirects need on-demand rendering: add an adapter`                           | The site has no adapter, so there's no sync route and nothing redirects. Add one (step 2).                       |
+| Warning: `storage is memory(), which keeps the rules in each server instance's memory…` | Your host runs many instances, and the notice reaches only one. Use the shared store for your host (step 2).     |
+
+### The sync status in WordPress shows an error
+
+The plugin's
+[troubleshooting table](https://github.com/dhanukanuwan/wpdoctor-redirection-sync-for-astro#the-result-in-the-sync-status)
+explains each result. The Astro server's log says more: messages from this package start with
+`[redirect-sync]`, and the sync's answer is in the status panel after "Said:".
+
+### Messages in the server log
+
+| Message                                                                             | What to do                                                                                                                                                                                                                                                                                                        |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `This site has no WordPress address to pull the rules from`                         | Set `WPDOCTOR_WORDPRESS_URL` on the server (step 3), or the `wordpressUrl` option. Until then the site redirects nothing.                                                                                                                                                                                         |
+| `This site's WPDOCTOR_WORDPRESS_URL isn't the address of a WordPress site`          | Use the full address starting with `https://`, without a user name or password.                                                                                                                                                                                                                                   |
+| `This site has no WPDOCTOR_SECRET of 32 bytes or more`                              | Set `WPDOCTOR_SECRET` (step 3), the same as WordPress's, and restart or redeploy.                                                                                                                                                                                                                                 |
+| `WordPress refused the signed request (401 …)`                                      | The secrets differ: copy WordPress's again, with no spaces at the ends. If it names a code such as `rest_not_logged_in`, something locks WordPress's REST API: see the plugin's [Sites that lock the REST API](https://github.com/dhanukanuwan/wpdoctor-redirection-sync-for-astro#sites-that-lock-the-rest-api). |
+| `WordPress has no secret set, or one shorter than 32 characters`                    | Generate the secret in WordPress (step 1).                                                                                                                                                                                                                                                                        |
+| `… more than 300 seconds …` (expired or future)                                     | The secret is right, but the two servers' clocks are more than 5 minutes apart. Sync both with NTP.                                                                                                                                                                                                               |
+| `Couldn't reach WordPress at …` or `WordPress didn't answer … within 6 s`           | The Astro server can't reach WordPress: check the address, DNS, firewalls, and that WordPress is up.                                                                                                                                                                                                              |
+| `WordPress redirected … to …: set the WordPress URL to the address it redirects to` | Use WordPress's final address in `WPDOCTOR_WORDPRESS_URL`, such as `https://` instead of `http://`, or with `www.`.                                                                                                                                                                                               |
+| `WordPress's answer from … isn't JSON`                                              | The address doesn't lead to WordPress's REST API. Check it, and for a WordPress without pretty permalinks set `restUrl`.                                                                                                                                                                                          |
+| `WordPress answered 404 rest_no_route`                                              | The WPDoctor plugin isn't active on that WordPress.                                                                                                                                                                                                                                                               |
+| `WordPress answered with schema …`                                                  | The plugin and this package don't match: update both to their newest versions.                                                                                                                                                                                                                                    |
+| `The rules could not be written to storage` / `The store couldn't be read`          | The store isn't reachable: check its binding or variables (step 2 and 3), and that it exists.                                                                                                                                                                                                                     |
+| `N Redirection rules never fire on this site: with trailingSlash: …`                | Some redirects can't fire with your `trailingSlash`: see [Trailing slashes](#trailing-slashes).                                                                                                                                                                                                                   |
+| `There are no redirect rules yet, and WordPress couldn't give them`                 | The first fetch failed; the message after it says why. The site tries again every 10 seconds and serves pages meanwhile.                                                                                                                                                                                          |
+
+### A redirect doesn't happen
+
+1. **Did the last sync succeed?** Check the sync status in WordPress, and press **Sync now**.
+2. **Is the redirect enabled** in Redirection, and does it redirect to a URL? Disabled ones, and those
+   counted under **Skipped** in the sync status, aren't sent.
+3. **Does a page still exist at that URL?** Prerendered pages are served before the redirects.
+4. **Is the URL excluded** by your `exclude` option, or under `/_astro/` or another Astro path?
+5. **Is it listed under Trailing slash or Can't compile** in the sync status? Fix it as the warning
+   says.
+6. **Is a cache in front of the site** (a CDN, the browser) serving an older answer? Test with
+   `curl -I`.
+
+## For developers
+
+- [`@wpdoctor/astro-redirect-sync/matcher`](https://github.com/dhanukanuwan/astro-redirect-sync/blob/main/docs/how-it-works.md#the-matcher):
+  the matching on its own, with no Astro.
+- [How the packages work](https://github.com/dhanukanuwan/astro-redirect-sync/blob/main/docs/how-it-works.md):
+  the sync route, how the rules stay current, request signing.
+- [Development](https://github.com/dhanukanuwan/astro-redirect-sync/blob/main/docs/development.md):
+  setting up the repository, tests and releases.
 
 ## Licence
 
-GPL-3.0-or-later. Copyright (C) 2026 Dhanuka Gunarathna. The matcher is derived from the
-Redirection plugin by John Godley (GPL-3.0-or-later).
+GPL-3.0-or-later. Copyright (C) 2026 Dhanuka Gunarathna. The matcher is derived from the Redirection
+plugin by John Godley (GPL-3.0-or-later).

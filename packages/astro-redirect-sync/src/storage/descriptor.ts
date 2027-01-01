@@ -4,7 +4,7 @@
  * session drivers do. The descriptor names a module; the bundle imports that module, and its
  * default export makes the store at runtime from the descriptor's `config`.
  */
-import { unstorage, type Storage } from '@wpdoctor/astro-wp-core';
+import { unstorage, type Storage } from '@wpdoctor/astro-redirect-sync-core';
 
 /** Where the store comes from: what the `storage` option takes. */
 export interface StorageDescriptor {

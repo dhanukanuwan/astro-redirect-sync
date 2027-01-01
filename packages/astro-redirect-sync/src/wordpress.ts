@@ -3,7 +3,7 @@
  * the contract describes (`contract/payload.json` in the packages repository) before anything
  * uses them.
  */
-import { WordPressError, type Payload, type WordPressClient } from '@wpdoctor/astro-wp-core';
+import { WordPressError, type Payload, type WordPressClient } from '@wpdoctor/astro-redirect-sync-core';
 import type { QueryMode, RedirectRule } from './matcher/types.js';
 
 /** The rules endpoint, under the REST API's root. */

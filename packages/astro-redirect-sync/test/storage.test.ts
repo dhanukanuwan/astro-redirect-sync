@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BlobsServer } from '@netlify/blobs/server';
-import { memory as memoryStore, type KVNamespaceLike } from '@wpdoctor/astro-wp-core';
+import { memory as memoryStore, type KVNamespaceLike } from '@wpdoctor/astro-redirect-sync-core';
 import { sessionDrivers } from 'astro/config';
 import type { Driver } from 'unstorage';
 import memoryDriverModule from 'unstorage/drivers/memory';

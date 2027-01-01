@@ -1,22 +1,23 @@
 {
-  "name": "@wpdoctor/astro-wp-core",
+  "name": "@wpdoctor/astro-redirect-sync-core",
   "version": "0.0.0",
-  "description": "Shared core for WPDoctor's Astro integrations for headless WordPress: request signing, a WordPress client and storage adapters.",
+  "description": "The shared code of @wpdoctor/astro-redirect-sync, which applies the WordPress Redirection plugin's redirects in Astro: request signing, the client for the WPDoctor plugin's routes, and storage adapters.",
   "keywords": [
     "astro",
     "wordpress",
     "headless",
-    "headless-wordpress"
+    "redirects",
+    "redirection"
   ],
   "license": "GPL-3.0-or-later",
   "author": "Dhanuka Gunarathna (https://wpdoctor.se)",
   "homepage": "https://wpdoctor.se/",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/dhanukanuwan/astro-headless-bridge.git",
-    "directory": "packages/astro-wp-core"
+    "url": "git+https://github.com/dhanukanuwan/astro-redirect-sync.git",
+    "directory": "packages/astro-redirect-sync-core"
   },
-  "bugs": "https://github.com/dhanukanuwan/astro-headless-bridge/issues",
+  "bugs": "https://github.com/dhanukanuwan/astro-redirect-sync/issues",
   "type": "module",
   "sideEffects": false,
   "engines": {

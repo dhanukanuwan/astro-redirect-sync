@@ -3,7 +3,7 @@
  * environment.
  */
 import { createClient } from 'redis';
-import { redis } from '@wpdoctor/astro-wp-core';
+import { redis } from '@wpdoctor/astro-redirect-sync-core';
 import type { StorageFactory } from '../descriptor.js';
 
 export interface RedisConfig {

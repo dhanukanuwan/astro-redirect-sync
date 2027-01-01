@@ -5,7 +5,7 @@ import {
 	memory,
 	sign,
 	type Storage,
-} from '@wpdoctor/astro-wp-core';
+} from '@wpdoctor/astro-redirect-sync-core';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import notify from '../../../contract/notify.json' with { type: 'json' };
 import example from '../../../contract/payload.json' with { type: 'json' };

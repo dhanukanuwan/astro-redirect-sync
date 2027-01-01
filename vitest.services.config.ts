@@ -7,7 +7,9 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
 	resolve: {
 		alias: {
-			'@wpdoctor/astro-wp-core': fileURLToPath(new URL('packages/astro-wp-core/src/index.ts', import.meta.url)),
+			'@wpdoctor/astro-redirect-sync-core': fileURLToPath(
+				new URL('packages/astro-redirect-sync-core/src/index.ts', import.meta.url),
+			),
 		},
 	},
 	test: {

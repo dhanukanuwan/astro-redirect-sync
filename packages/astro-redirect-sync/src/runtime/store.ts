@@ -7,7 +7,7 @@
  * the payload has reached it (Workers KV takes up to 60 seconds), so a version whose payload isn't
  * there yet is left for the next check.
  */
-import type { Payload, Storage } from '@wpdoctor/astro-wp-core';
+import type { Payload, Storage } from '@wpdoctor/astro-redirect-sync-core';
 import { compileRules, type RuleIndex } from '../matcher/index.js';
 import { RULES_SCHEMA, rulesPayload, type FetchedRules, type RulesPayload } from '../wordpress.js';
 import type { Background } from './background.js';

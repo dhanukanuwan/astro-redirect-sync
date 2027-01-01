@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import { createServer as createNetServer, type AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { sign } from '@wpdoctor/astro-wp-core';
+import { sign } from '@wpdoctor/astro-redirect-sync-core';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import type { RedirectRule } from '../src/matcher/index.js';
 import { rulesVersion, type RulesPayload } from '../src/wordpress.js';

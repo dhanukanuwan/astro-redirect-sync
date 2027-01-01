@@ -3,7 +3,7 @@
  * and token read from the environment.
  */
 import { Redis } from '@upstash/redis';
-import { redis } from '@wpdoctor/astro-wp-core';
+import { redis } from '@wpdoctor/astro-redirect-sync-core';
 import type { StorageContext, StorageFactory } from '../descriptor.js';
 
 export interface UpstashConfig {

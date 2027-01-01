@@ -6,7 +6,9 @@ export default defineConfig({
 		// Tests run on the core's source, so they never see a stale build. The package smoke test
 		// covers the packages as built and packed.
 		alias: {
-			'@wpdoctor/astro-wp-core': fileURLToPath(new URL('packages/astro-wp-core/src/index.ts', import.meta.url)),
+			'@wpdoctor/astro-redirect-sync-core': fileURLToPath(
+				new URL('packages/astro-redirect-sync-core/src/index.ts', import.meta.url),
+			),
 			// Only an Astro build has these two: the integration writes the first, Astro gives the second.
 			'virtual:@wpdoctor/astro-redirect-sync/config': fileURLToPath(
 				new URL('packages/astro-redirect-sync/test/stubs/runtime-config.ts', import.meta.url),

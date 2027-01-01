@@ -2,7 +2,7 @@
 // Imports both packed packages the way a site would: runs the matcher on a made-up rule, signs
 // and verifies a request with the core's Web Crypto signing, makes a store with a storage module,
 // and asks the runtime module, which reads the integration's settings, whether a URL redirects.
-import { SIGNATURE_HEADER, TIMESTAMP_HEADER, sign, verify } from '@wpdoctor/astro-wp-core';
+import { SIGNATURE_HEADER, TIMESTAMP_HEADER, sign, verify } from '@wpdoctor/astro-redirect-sync-core';
 import { compileRules, matchRule } from '@wpdoctor/astro-redirect-sync/matcher';
 import { isRedirected } from '@wpdoctor/astro-redirect-sync/runtime';
 import createMemory from '@wpdoctor/astro-redirect-sync/storage/memory';

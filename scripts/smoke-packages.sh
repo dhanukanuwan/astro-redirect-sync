@@ -77,7 +77,7 @@ for (const file of readdirSync(packs)) {
 writeFileSync('package.json', `${JSON.stringify(pkg, null, 2)}\n`);
 JS
 npm install --no-audit --no-fund --loglevel=error >/dev/null
-npm ls astro @wpdoctor/astro-wp-core @wpdoctor/astro-redirect-sync | sed -n '2,$p' | sed 's/^/  /'
+npm ls astro @wpdoctor/astro-redirect-sync-core @wpdoctor/astro-redirect-sync | sed -n '2,$p' | sed 's/^/  /'
 
 step 'Build the site'
 npx --no-install astro build >"$TMP/build.log" 2>&1 || {

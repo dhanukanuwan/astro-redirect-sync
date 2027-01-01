@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/@changesets/config@4.1.0/schema.json",
-  "changelog": ["@changesets/changelog-github", { "repo": "dhanukanuwan/astro-headless-bridge" }],
+  "changelog": ["@changesets/changelog-github", { "repo": "dhanukanuwan/astro-redirect-sync" }],
   "commit": false,
   "fixed": [],
   "linked": [],

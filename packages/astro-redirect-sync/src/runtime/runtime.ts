@@ -9,7 +9,7 @@ import {
 	wordpressClient,
 	type Storage,
 	type WordPressClient,
-} from '@wpdoctor/astro-wp-core';
+} from '@wpdoctor/astro-redirect-sync-core';
 import { matchRule, type RuleIndex, type RuleMatch } from '../matcher/index.js';
 import { fetchRules } from '../wordpress.js';
 import { backgroundFor } from './background.js';

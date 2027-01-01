@@ -1,4 +1,4 @@
-import { SIGNATURE_HEADER, TIMESTAMP_HEADER, memory, verify, type Storage } from '@wpdoctor/astro-wp-core';
+import { SIGNATURE_HEADER, TIMESTAMP_HEADER, memory, verify, type Storage } from '@wpdoctor/astro-redirect-sync-core';
 import type { APIContext } from 'astro';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import notify from '../../../contract/notify.json' with { type: 'json' };

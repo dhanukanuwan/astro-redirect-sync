@@ -115,7 +115,7 @@ const { dependencies } = require("./package.json");
 for (const name of ["@wpdoctor/astro-redirect-sync", "@astrojs/node"]) {
 	if (!dependencies[name]) throw new Error(`package.json has no ${name}`);
 }
-for (const name of ["@wpdoctor/astro-redirect-sync", "@wpdoctor/astro-wp-core"]) {
+for (const name of ["@wpdoctor/astro-redirect-sync", "@wpdoctor/astro-redirect-sync-core"]) {
 	const { version } = JSON.parse(require("node:fs").readFileSync(`node_modules/${name}/package.json`, "utf8"));
 	console.log(`  installed ${name} ${version}`);
 }

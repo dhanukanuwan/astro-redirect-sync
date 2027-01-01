@@ -1,15 +1,47 @@
-# @wpdoctor/astro-wp-core
+# How the packages work
 
-The shared core of [WPDoctor](https://wpdoctor.se/)'s Astro integrations for headless WordPress,
-such as [`@wpdoctor/astro-redirect-sync`](../astro-redirect-sync). They depend on it, so you
-rarely install it yourself.
+For maintainers, and for developers who build on the packages. Users: see the
+[`@wpdoctor/astro-redirect-sync` README](../packages/astro-redirect-sync/README.md). Setting up the
+repository, tests and releases: [development.md](development.md). What the WordPress plugin and the
+packages exchange, with test data both sides are held to: [contract/README.md](../contract/README.md).
 
-It uses only web APIs (Web Crypto, `fetch`), so it runs on Node 22.23.4 or later (tested on 22, 24
-and 26), Cloudflare Workers and Deno.
+## astro-redirect-sync
 
-**Status:** in development. Nothing is released yet.
+### How it stays current
 
-## Request signing
+- When the rules change, the WordPress plugin sends a signed notify to the sync route. The route
+  pulls the rules from WordPress, writes them to the store, and uses them at once.
+- Every server instance keeps the rules in memory, and checks the store's version at most every
+  `checkInterval` seconds, after answering, so a request never waits for it.
+- An instance with no rules yet reads them from the store, or else from WordPress, and fills an
+  empty store.
+- When WordPress or the store fails, the rules in memory stay in use. With none at all, nothing
+  redirects, and the instance tries again 10 seconds later.
+
+### The sync route
+
+`POST {base}{syncPath}`, injected by the integration. It answers as the plugin expects
+([`contract/notify.json`](../contract/notify.json)):
+
+| Status | When                                                                                                   |
+| ------ | ------------------------------------------------------------------------------------------------------ |
+| 200    | The rules are pulled and stored: `{ version, count, changed, uncompilable, trailingSlash }`            |
+| 401    | The signature failed. `expired` or `future` means the clocks disagree, not the secret                  |
+| 503    | `WPDOCTOR_SECRET` isn't set, or is shorter than 32 bytes                                               |
+| 502    | WordPress couldn't give the rules (or the site has no address for it), or the store couldn't take them |
+| 405    | Anything but `POST`                                                                                    |
+
+The signature covers the method, the path and the body, and is good for 5 minutes. A notify sent
+again within them is answered again, which is harmless: a sync only pulls.
+
+### The matcher
+
+`@wpdoctor/astro-redirect-sync/matcher` is the matching itself, with no Astro: `compileRules()`,
+`matchRule()`, `hasRule()` and `sanitizeLocation()`, for other frameworks and for tests.
+
+## astro-redirect-sync-core
+
+### Request signing
 
 WordPress and the frontend sign the requests they send each other with a shared secret: the
 WordPress plugin signs its notify to the frontend, and the frontend signs its read of the rules
@@ -21,7 +53,7 @@ endpoint. A signed request carries two headers:
   with its query string; the body is the raw body, empty for a `GET`.
 
 ```js
-import { sign, verify } from '@wpdoctor/astro-wp-core';
+import { sign, verify } from '@wpdoctor/astro-redirect-sync-core';
 
 const headers = await sign(secret, { method: 'GET', path: '/wp-json/wpdoctor/v1/redirects' });
 // { 'X-WPDoctor-Timestamp': '1798761600', 'X-WPDoctor-Signature': 'sha256=…' }
@@ -53,12 +85,12 @@ Both functions take the time in Unix seconds as an optional last argument, for t
 `TypeError` for an empty secret. `isUsableSecret(secret)` tells whether a secret is long enough to
 use: at least 32 bytes in UTF-8 (`MIN_SECRET_LENGTH`), as the WordPress plugin requires.
 
-## WordPress client
+### WordPress client
 
 `wordpressClient()` reads the WPDoctor plugin's REST routes:
 
 ```js
-import { wordpressClient, WordPressError } from '@wpdoctor/astro-wp-core';
+import { wordpressClient, WordPressError } from '@wpdoctor/astro-redirect-sync-core';
 
 const wordpress = wordpressClient({
   url: 'https://cms.example.com', // where WordPress is, with its subfolder if it has one
@@ -106,7 +138,7 @@ whose `kind` says what kind of failure it was:
 A `signature` of `expired` or `future` means the secret is right and the two servers' clocks
 differ by more than 5 minutes.
 
-## Storage
+### The storage interface
 
 An integration keeps what it pulls from WordPress in a store that every instance of the site can
 read. Each adapter gives the same small interface, `Storage`:
@@ -132,114 +164,7 @@ interface Storage {
 - A store may be eventually consistent between locations, as Workers KV is: write a value before
   the key that points at it, and cope with a key that isn't there yet.
 
-### `memory()`
-
-```js
-import { memory } from '@wpdoctor/astro-wp-core';
-
-const storage = memory();
-```
-
-Keeps everything in this process, so nothing is shared with other processes or survives a
-restart. Right for a single Node server, where the notify reaches the one process there is. With
-several instances only the one that gets the notify learns of it: poll as well, or use a shared
-store.
-
-### `cloudflareKV(namespace)`
-
-```js
-import { env } from 'cloudflare:workers';
-import { cloudflareKV } from '@wpdoctor/astro-wp-core';
-
-const storage = cloudflareKV(env.REDIRECTS);
-```
-
-Keeps the store in a Workers KV namespace, which every location of the Worker shares. It takes the
-binding itself, so this package never imports `cloudflare:workers` and still builds for Node. An
-integration's own `cloudflareKV({ binding })` option looks the binding up for you. A missing
-binding (`undefined`) is refused with a `TypeError`.
-
-KV's limits apply:
-
-- A write takes up to 60 seconds to reach other locations.
-- One write per second to the same key.
-- `list()` reads every page, at 1,000 keys a page.
-
-### `redis(client)`
-
-```js
-import { createClient } from 'redis';
-import { redis } from '@wpdoctor/astro-wp-core';
-
-const client = createClient({ url: process.env.REDIS_URL });
-await client.connect();
-const storage = redis(client);
-```
-
-Keeps the store in Redis, which every instance of the site shares. It takes a client you've made,
-from any of three libraries, and imports none of them:
-
-| Library          | Client                                                       |
-| ---------------- | ------------------------------------------------------------ |
-| `redis` (4+)     | `createClient({ url })`, connected                           |
-| `ioredis`        | `new Redis(url)`                                             |
-| `@upstash/redis` | `new Redis({ url, token, automaticDeserialization: false })` |
-
-- **Upstash** works over HTTP, so it runs on Workers and edge functions too. Without
-  `automaticDeserialization: false`, Upstash reads a stored `'42'` back as the number 42, so the
-  adapter refuses such a client with a `TypeError`.
-- **A key prefix** lets several sites share one database: each lists only its own keys. Give it as
-  `redis(client, { keyPrefix: 'site-a:' })`, with any of the three clients, or as the `keyPrefix`
-  of a node-redis or ioredis client; both are kept, the client's first. Keys are checked before the
-  prefix goes on, so they can still be 200 characters long.
-- **One Redis server**, not a cluster: `list()` uses `SCAN`, which sees one node's keys.
-
-### `netlifyBlobs(store)`
-
-```js
-import { getStore } from '@netlify/blobs';
-import { netlifyBlobs } from '@wpdoctor/astro-wp-core';
-
-const storage = netlifyBlobs(getStore({ name: 'wpdoctor-redirect-sync', consistency: 'strong' }));
-```
-
-Keeps the store in Netlify Blobs, which every function and edge function of the site shares. It
-takes a store from `getStore()`, and imports nothing from `@netlify/blobs`.
-
-- **Every read is strongly consistent**, whatever the store was made with, so an instance never
-  acts on a version older than the last write. Netlify's functions and edge functions have what a
-  strong read needs.
-- `list()` reads every page.
-
-### `unstorage(driver)`
-
-```js
-import fsLiteDriver from 'unstorage/drivers/fs-lite';
-import { unstorage } from '@wpdoctor/astro-wp-core';
-
-const storage = unstorage(fsLiteDriver({ base: '.redirects' }));
-```
-
-Keeps the store in any [unstorage](https://unstorage.unjs.io/) driver, such as those behind Astro's
-session drivers. Pass the driver itself, not a storage from `createStorage()`, which would read JSON
-in values back as objects and numbers; such a storage is refused with a `TypeError`, and so is a
-driver that can't write.
-
-- **Keys are encoded** into one segment of `a–z 0–9 - _` before the driver sees them, and decoded
-  when listed: drivers read `:` as a path separator and `.` and `..` as path segments, and a disk
-  may not tell `a` from `A`. Uppercase letters, `_`, `:` and `.` take two characters each, so a
-  file system driver needs the encoded key to fit a file name (255 bytes on most).
-- **Values** must come back as text. A driver that parses them, as unstorage's `upstash` driver
-  does without `automaticDeserialization: false`, fails the read with a `TypeError`.
-- `list()` asks the driver for every key and keeps those that start with the prefix, and leaves out
-  keys that aren't encoded ones, as when the store is shared. It suits a store of a few keys, which
-  is what the integrations keep.
-
-Each adapter passes the same contract tests (`packages/astro-wp-core/test/storage-contract.ts`).
+Each adapter passes the same contract tests (`packages/astro-redirect-sync-core/test/storage-contract.ts`).
 `redis()` also runs them against a real Redis, and against Upstash's REST API through
 serverless-redis-http; `netlifyBlobs()` against Netlify Blobs' local sandbox; `unstorage()` with
 unstorage's memory and fs-lite drivers.
-
-## Licence
-
-GPL-3.0-or-later. Copyright (C) 2026 Dhanuka Gunarathna.

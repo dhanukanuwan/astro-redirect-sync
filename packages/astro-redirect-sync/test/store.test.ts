@@ -1,4 +1,4 @@
-import { memory, type Storage } from '@wpdoctor/astro-wp-core';
+import { memory, type Storage } from '@wpdoctor/astro-redirect-sync-core';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { matchRule, type RedirectRule, type RuleIndex } from '../src/matcher/index.js';
 import type { Background } from '../src/runtime/background.js';

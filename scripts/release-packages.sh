@@ -26,7 +26,7 @@ NPM=${NPM:-npm}
 PNPM=${PNPM:-pnpm}
 
 # Every package in packages/, dependencies first.
-PACKAGES='astro-wp-core astro-redirect-sync'
+PACKAGES='astro-redirect-sync-core astro-redirect-sync'
 # The npm version that publishes with an OIDC token from GitHub Actions.
 TRUSTED_PUBLISHING_NPM=11.5.1
 

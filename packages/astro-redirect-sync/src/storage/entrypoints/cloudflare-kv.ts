@@ -4,7 +4,7 @@
  * any import of it it can reach).
  */
 import { env } from 'cloudflare:workers';
-import { cloudflareKV, type KVNamespaceLike } from '@wpdoctor/astro-wp-core';
+import { cloudflareKV, type KVNamespaceLike } from '@wpdoctor/astro-redirect-sync-core';
 import type { StorageFactory } from '../descriptor.js';
 
 export interface CloudflareKVConfig {

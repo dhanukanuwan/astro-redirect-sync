@@ -1,5 +1,5 @@
 {
-  "name": "wpdoctor/astro-headless-bridge-tools",
+  "name": "wpdoctor/astro-redirect-sync-tools",
   "description": "PHP tools for the parity harness's PHP side (parity/php) and the e2e suite's mu-plugin (e2e/wordpress). The WordPress plugin lives in its own repository.",
   "type": "project",
   "license": "GPL-3.0-or-later",

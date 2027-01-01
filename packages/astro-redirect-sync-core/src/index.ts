@@ -1,5 +1,5 @@
 /**
- * @wpdoctor/astro-wp-core
+ * @wpdoctor/astro-redirect-sync-core
  *
  * Shared core for WPDoctor's Astro integrations for headless WordPress: request signing, the
  * WordPress client and the storage interface with its adapters. It uses only web APIs (Web
