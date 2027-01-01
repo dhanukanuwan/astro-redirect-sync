@@ -10,13 +10,14 @@ by [WPDoctor](https://wpdoctor.se/).
 | [`@wpdoctor/astro-redirect-sync`](packages/astro-redirect-sync) | Applies the Redirection plugin's rules in Astro middleware       |
 | [`@wpdoctor/astro-wp-core`](packages/astro-wp-core)             | Shared core: request signing, WordPress client, storage adapters |
 
-Both are released on npm. They work with the WordPress plugin **WPDoctor Astro Headless Bridge**,
+Both are released on npm. They work with the WordPress plugin **WPDoctor Redirection Sync for Astro**,
 which lives in its own repository,
-[wpdoctor-astro-headless-bridge](https://github.com/dhanukanuwan/wpdoctor-astro-headless-bridge),
+[wpdoctor-redirection-sync-for-astro](https://github.com/dhanukanuwan/wpdoctor-redirection-sync-for-astro),
 and is released there on GitHub.
 
-The first feature is **redirect sync**: editors keep managing redirects in the Redirection plugin,
-and the Astro frontend applies them within about a minute of every change.
+Together they sync redirects: editors keep managing redirects in the Redirection plugin, and the
+Astro frontend applies them within about a minute of every change. The plugin does only that, and
+needs Redirection.
 
 Documentation: [wpdoctor.se](https://wpdoctor.se/).
 

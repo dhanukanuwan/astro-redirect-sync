@@ -1,6 +1,6 @@
 #!/bin/sh
 # Gets the WordPress plugin for the e2e suite (e2e/run.mjs) and unpacks it into
-# e2e/.plugin/wpdoctor-astro-headless-bridge/, which .wp-env.e2e.json installs.
+# e2e/.plugin/wpdoctor-redirection-sync-for-astro/, which .wp-env.e2e.json installs.
 #
 # The plugin comes from its own repository: the zip of its latest release, or, while it has none,
 # a zip built from its main branch with the repository's own scripts/build-plugin-zip.sh. That
@@ -14,7 +14,7 @@
 #
 # Usage: sh scripts/e2e-plugin.sh
 # Environment:
-#   E2E_PLUGIN_REPO    the plugin's repository (default dhanukanuwan/wpdoctor-astro-headless-bridge)
+#   E2E_PLUGIN_REPO    the plugin's repository (default dhanukanuwan/wpdoctor-redirection-sync-for-astro)
 #   E2E_PLUGIN_ZIP     use this zip instead, for example one built from a branch
 #   E2E_PLUGIN_SOURCE  build the zip from this checkout instead
 #   E2E_PLUGIN_BRANCH  build the zip from this branch of the repository, if it has one
@@ -22,8 +22,8 @@ set -eu
 
 cd "$(dirname "$0")/.."
 
-SLUG=wpdoctor-astro-headless-bridge
-REPO=${E2E_PLUGIN_REPO:-dhanukanuwan/wpdoctor-astro-headless-bridge}
+SLUG=wpdoctor-redirection-sync-for-astro
+REPO=${E2E_PLUGIN_REPO:-dhanukanuwan/wpdoctor-redirection-sync-for-astro}
 OUT=$(pwd)/e2e/.plugin
 ZIP=$OUT/$SLUG.zip
 

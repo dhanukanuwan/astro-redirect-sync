@@ -28,7 +28,7 @@ import { SITES, WORDPRESS_URL } from './sites.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const wpEnv = join(root, 'node_modules/.bin/wp-env');
-const PLUGIN = 'e2e/.plugin/wpdoctor-astro-headless-bridge/wpdoctor-astro-headless-bridge.php';
+const PLUGIN = 'e2e/.plugin/wpdoctor-redirection-sync-for-astro/wpdoctor-redirection-sync-for-astro.php';
 // On Linux the containers reach the machine through Docker's bridge, so the site must listen
 // there too. Docker Desktop forwards host.docker.internal to the machine's loopback.
 const HOST = process.platform === 'linux' ? '0.0.0.0' : '127.0.0.1';
@@ -85,7 +85,7 @@ wp('eval', "if ( file_exists( WP_CONTENT_DIR . '/debug.log' ) ) { unlink( WP_CON
 wp('option', 'update', 'wpdoctor_frontends', JSON.stringify([site.frontend]), '--format=json');
 const password = wp('user', 'application-password', 'create', 'admin', `e2e-${Date.now()}`, '--porcelain');
 console.log(
-	`  ${WORDPRESS_URL}, with Redirection and the plugin ${wp('plugin', 'get', 'wpdoctor-astro-headless-bridge', '--field=version')}`,
+	`  ${WORDPRESS_URL}, with Redirection and the plugin ${wp('plugin', 'get', 'wpdoctor-redirection-sync-for-astro', '--field=version')}`,
 );
 console.log(`  frontend: ${site.frontend}`);
 
