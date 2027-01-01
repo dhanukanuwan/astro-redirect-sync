@@ -4,8 +4,8 @@
 // The site is served twice with the secret, as the WordPress plugin's notify needs it:
 // 1. Without WPDOCTOR_WORDPRESS_URL: the pages are served, and the sync route answers 502, naming
 //    the variable to set.
-// 2. With it, pointing at a stand-in WordPress that answers with the payload: a signed notify
-//    pulls the rules, and the site redirects with them.
+// 2. With it, pointing at a stand-in WordPress that answers with the payload and takes reports: a
+//    signed notify is accepted, the site pulls the rules and reports them, and redirects with them.
 // The notify is signed with the @wpdoctor/astro-redirect-sync-core the site installed.
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -14,8 +14,10 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 
 const SECRET = 'astro-add-secret-0123456789abcdef0123456789abcdef';
-const BODY = '{"event":"redirects.changed"}';
+const ID = '0123456789abcdef0123456789abcdef';
+const BODY = JSON.stringify({ event: 'redirects.changed', id: ID });
 const SYNC = '/_wpdoctor/redirect-sync';
+const REPORT = '/wp-json/wpdoctor/v1/redirects/report';
 
 const payload = JSON.parse(readFileSync(process.argv[2], 'utf8')).payload;
 const require = createRequire(`${process.cwd()}/package.json`);
@@ -30,8 +32,21 @@ function listen(server) {
 	return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
 }
 
+/** The reports the site sent the stand-in WordPress. */
+const reports = [];
+
 const wordpress = createServer((request, response) => {
 	const signed = request.headers['x-wpdoctor-signature'] !== undefined;
+	if (signed && request.method === 'POST' && request.url === REPORT) {
+		let body = '';
+		request.on('data', (chunk) => (body += chunk));
+		request.on('end', () => {
+			reports.push(JSON.parse(body));
+			response.writeHead(200, { 'content-type': 'application/json' });
+			response.end('{"recorded":true}');
+		});
+		return;
+	}
 	response.writeHead(signed ? 200 : 401, { 'content-type': 'application/json' });
 	response.end(signed ? JSON.stringify(payload) : '{"code":"rest_forbidden"}');
 });
@@ -93,8 +108,15 @@ try {
 const configured = await serve({ WPDOCTOR_WORDPRESS_URL: wordpressUrl });
 try {
 	const answer = await notify(configured.url);
-	if (answer.status !== 200 || answer.body.count !== payload.rules.length) {
+	if (answer.status !== 202 || answer.body.id !== ID) {
 		fail(`with WPDOCTOR_WORDPRESS_URL the sync route answered ${String(answer.status)} ${JSON.stringify(answer.body)}`);
+	}
+	for (let attempt = 0; attempt < 100 && reports.length === 0; attempt += 1) {
+		await new Promise((resolve) => setTimeout(resolve, 100));
+	}
+	const [report] = reports;
+	if (report?.id !== ID || report.count !== payload.rules.length) {
+		fail(`with WPDOCTOR_WORDPRESS_URL the site reported ${JSON.stringify(report ?? null)}`);
 	}
 	const redirect = await fetch(`${configured.url}/old-page`, { redirect: 'manual' });
 	const location = redirect.headers.get('location');
@@ -102,7 +124,7 @@ try {
 		fail(`/old-page answered ${String(redirect.status)} ${String(location)}, expected 301 /new-page`);
 	}
 	console.log(
-		`  with WPDOCTOR_WORDPRESS_URL: the sync route pulled ${String(answer.body.count)} rules; /old-page → 301 ${location}`,
+		`  with WPDOCTOR_WORDPRESS_URL: the sync route answered 202, then pulled and reported ${String(report.count)} rules; /old-page → 301 ${location}`,
 	);
 } finally {
 	configured.stop();

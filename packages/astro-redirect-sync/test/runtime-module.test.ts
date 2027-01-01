@@ -69,12 +69,24 @@ test('the sync route checks the signature with WPDOCTOR_SECRET from getSecret()'
 	expect((await runtime.sync(request(), {})).status).toBe(503);
 
 	variables.WPDOCTOR_SECRET = notify.secret;
-	fetch.mockImplementation(() =>
-		Promise.resolve(new Response(JSON.stringify(example.payload), { headers: { 'content-type': 'application/json' } })),
-	);
+	const reports: unknown[] = [];
+	fetch.mockImplementation((...args: unknown[]) => {
+		const init = args[1] as RequestInit | undefined;
+		if (init?.method === 'POST') {
+			reports.push(JSON.parse(typeof init.body === 'string' ? init.body : 'null'));
+			return Promise.resolve(new Response('{"recorded":true}', { headers: { 'content-type': 'application/json' } }));
+		}
+		return Promise.resolve(
+			new Response(JSON.stringify(example.payload), { headers: { 'content-type': 'application/json' } }),
+		);
+	});
 	const answer = await runtime.sync(request(), {});
-	expect(answer.status).toBe(200);
-	expect(await answer.json()).toEqual(notify.answers.find((candidate) => candidate.name === 'unchanged')?.body);
+	expect(answer.status).toBe(202);
+	expect(await answer.json()).toEqual(notify.answers.find((candidate) => candidate.name === 'accepted')?.body);
+	const unchanged = notify.report.requests.find((candidate) => candidate.name === 'unchanged');
+	await vi.waitFor(() => {
+		expect(reports).toEqual([JSON.parse(unchanged?.body ?? 'null')]);
+	});
 });
 
 test('without wordpressUrl in the settings, WPDOCTOR_WORDPRESS_URL from getSecret() is the address', async () => {
@@ -97,8 +109,13 @@ test('without wordpressUrl in the settings, WPDOCTOR_WORDPRESS_URL from getSecre
 			new Request(sent.url, { method: 'POST', headers: sent.headers, body: sent.body }),
 			{},
 		);
-		expect(answer.status).toBe(200);
-		expect(asked).toEqual(['https://cms.example.org/wp-json/wpdoctor/v1/redirects']);
+		expect(answer.status).toBe(202);
+		await vi.waitFor(() => {
+			expect(asked).toEqual([
+				'https://cms.example.org/wp-json/wpdoctor/v1/redirects',
+				'https://cms.example.org/wp-json/wpdoctor/v1/redirects/report',
+			]);
+		});
 	} finally {
 		settings.wordpressUrl = given;
 		delete variables.WPDOCTOR_WORDPRESS_URL;

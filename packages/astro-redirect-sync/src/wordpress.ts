@@ -9,6 +9,9 @@ import type { QueryMode, RedirectRule } from './matcher/types.js';
 /** The rules endpoint, under the REST API's root. */
 export const RULES_ROUTE = 'wpdoctor/v1/redirects';
 
+/** Where this site reports a sync to WordPress, under the REST API's root. */
+export const REPORT_ROUTE = 'wpdoctor/v1/redirects/report';
+
 /** The payload's schema this package reads. */
 export const RULES_SCHEMA = 1;
 

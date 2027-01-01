@@ -1,7 +1,10 @@
 /**
  * The sync route: where the WordPress plugin tells this site that the rules changed
- * (`contract/notify.json` in the packages repository). It checks the signature, pulls the rules
- * from WordPress, writes them to the store, and starts using them.
+ * (`contract/notify.json` in the packages repository). It checks the signature and answers at
+ * once; after the answer it pulls the rules from WordPress, writes them to the store, starts using
+ * them, and reports the result to WordPress. So WordPress's PHP worker never waits while this site
+ * asks WordPress for the rules, which takes another worker: with few workers, two changes in a row
+ * would otherwise leave each waiting for the other.
  */
 import {
 	SIGNATURE_HEADER,
@@ -10,6 +13,7 @@ import {
 	isUsableSecret,
 	MIN_SECRET_LENGTH,
 	verify,
+	WordPressError,
 	type Storage,
 	type Verification,
 } from '@wpdoctor/astro-redirect-sync-core';
@@ -32,6 +36,13 @@ export interface SyncOptions {
 	storage: () => Promise<Storage>;
 	/** Fetches the rules from WordPress, in full. */
 	fetchRules: () => Promise<FetchedRules>;
+	/** Sends the report of a sync to WordPress. */
+	report: (report: SyncReport) => Promise<unknown>;
+	/**
+	 * Why this site can't pull the rules from WordPress or report to it, such as no WordPress
+	 * address, or null when it can. Asked before the answer, since no report could say it.
+	 */
+	wordpressProblem?: (() => string | null) | undefined;
 	/** The rules this server instance matches against: told about the rules it pulled. */
 	store: RedirectStore;
 	/** The site's `trailingSlash` setting. Default: `'ignore'`, Astro's own default. */
@@ -42,10 +53,16 @@ export interface SyncOptions {
 	now?: (() => number) | undefined;
 }
 
-/** Answers one request to the sync route; `background` runs the cleanup after the answer. */
+/** Answers one request to the sync route; `background` runs the sync after the answer. */
 export type SyncHandler = (request: Request, background: Background) => Promise<Response>;
 
-/** The 200 answer: what this site holds now. */
+/** The event a notify names. */
+export const NOTIFY_EVENT = 'redirects.changed';
+
+/** A notify's ID: 32 lowercase hex digits. */
+const NOTIFY_ID = /^[0-9a-f]{32}$/;
+
+/** A sync that worked: what this site holds now. */
 export interface SyncResult {
 	version: string;
 	count: number;
@@ -54,6 +71,15 @@ export interface SyncResult {
 	/** The site's `trailingSlash` setting, and the rules it keeps from ever firing. */
 	trailingSlash: { setting: TrailingSlash; unreachable: number[] };
 }
+
+/** A sync that failed: pulling the rules, or storing them. */
+export interface SyncFailure {
+	error: 'wordpress' | 'storage';
+	message: string;
+}
+
+/** What this site reports to WordPress after a notify: the notify's ID, and how the sync went. */
+export type SyncReport = { id: string } & (SyncResult | SyncFailure);
 
 type Failure = Exclude<Verification, 'valid'>;
 
@@ -125,21 +151,52 @@ function ascending(ids: readonly number[]): number[] {
 	return [...new Set(ids)].sort((a, b) => a - b);
 }
 
+/** The ID of a notify's body, or null when the body isn't `{"event":"redirects.changed","id":…}`. */
+function notifyId(body: Uint8Array): string | null {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
+	} catch {
+		return null;
+	}
+	if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+		return null;
+	}
+	const fields = parsed as Record<string, unknown>;
+	const { id } = fields;
+	const exact = Object.keys(fields).sort().join(',') === 'event,id';
+	return exact && fields.event === NOTIFY_EVENT && typeof id === 'string' && NOTIFY_ID.test(id) ? id : null;
+}
+
 /**
- * Makes the sync route's handler. For a `POST` it answers, in this order:
+ * Makes the sync route's handler. For a `POST` it answers at once, in this order:
  *
  * - 503 `no-secret` when this site has no usable secret, since nothing can be checked.
  * - 401 `signature` when the signature isn't `valid`. It covers the method, the path as requested
  *   and the body, so a request signed for another route, another site or another method fails,
  *   and one signed more than 5 minutes away fails as `expired` or `future`. A notify sent again
- *   within those 5 minutes is answered again; that is harmless, since a sync only pulls.
- * - 502 `storage` when the store can't be read, or the rules can't be written.
- * - 502 `wordpress` when WordPress can't give the rules.
- * - 200 `{ version, count, changed, uncompilable, trailingSlash }` once the rules are stored and in
+ *   within those 5 minutes is answered again; that is harmless, since a sync only pulls, and
+ *   WordPress takes a report only for the last notify it sent.
+ * - 400 `request` when the body isn't a notify with its ID.
+ * - 502 `wordpress` when this site has no usable WordPress address (`wordpressProblem`): it could
+ *   neither pull the rules nor report.
+ * - 202 `{ id }` otherwise, and the sync runs after the answer.
+ *
+ * Any other method gets 405.
+ *
+ * The sync reads the store's version, pulls the rules from WordPress, writes them to the store
+ * unless it holds their version already, starts using them, and reports to WordPress
+ * (`report`) the notify's ID with:
+ *
+ * - `{ version, count, changed, uncompilable, trailingSlash }` once the rules are stored and in
  *   use. `trailingSlash.unreachable` lists the rules that never fire because Astro redirects every
  *   path they match itself (see trailing-slash.ts); they are also logged.
+ * - `{ error: 'storage', message }` when the store can't be read, or the rules can't be written.
+ * - `{ error: 'wordpress', message }` when WordPress can't give the rules.
  *
- * Any other method gets 405. The body isn't read for anything but the signature.
+ * A failure is logged too. A report WordPress refuses as stale (409: it has sent a newer notify
+ * since) is dropped; any other report that fails is logged, and WordPress notifies again when no
+ * report comes.
  */
 export function createSyncHandler(options: SyncOptions): SyncHandler {
 	const warn =
@@ -165,56 +222,28 @@ export function createSyncHandler(options: SyncOptions): SyncHandler {
 		}
 	}
 
-	return async (request, background) => {
-		if (request.method !== 'POST') {
-			return answer(405, { error: 'method', message: 'The sync route takes POST only.' }, { allow: 'POST' });
-		}
-
-		const secret = options.secret() ?? '';
-		const problem = secretProblem(secret);
-		if (problem !== null) {
-			return answer(503, { error: 'no-secret', message: problem });
-		}
-
-		const url = new URL(request.url);
-		const verification = await verify(
-			secret,
-			{
-				method: request.method,
-				path: url.pathname + url.search,
-				body: new Uint8Array(await request.arrayBuffer()),
-				timestamp: request.headers.get(TIMESTAMP_HEADER),
-				signature: request.headers.get(SIGNATURE_HEADER),
-			},
-			Math.floor(now() / 1000),
-		);
-		if (verification !== 'valid') {
-			return answer(401, { error: 'signature', signature: verification, message: SIGNATURE_MESSAGES[verification] });
-		}
-
+	/** Pulls the rules, stores them and uses them; the cleanup runs in the background. */
+	async function sync(background: Background): Promise<SyncResult | SyncFailure> {
 		let store: Storage;
 		let held: string | null;
 		try {
 			store = await within(options.storage(), STORAGE_TIMEOUT, 'Making the store');
 			held = await within(store.get(VERSION_KEY), STORAGE_TIMEOUT, 'Reading the version');
 		} catch (error) {
-			return answer(502, { error: 'storage', message: `The store couldn't be read: ${message(error)}` });
+			return { error: 'storage', message: `The store couldn't be read: ${message(error)}` };
 		}
 
 		let fetched: FetchedRules;
 		try {
 			fetched = await options.fetchRules();
 		} catch (error) {
-			return answer(502, {
-				error: 'wordpress',
-				message: `The rules couldn't be pulled from WordPress: ${message(error)}`,
-			});
+			return { error: 'wordpress', message: `The rules couldn't be pulled from WordPress: ${message(error)}` };
 		}
 		if (!fetched.modified) {
-			return answer(502, {
+			return {
 				error: 'wordpress',
 				message: 'WordPress answered that the rules are current, though it was asked for them in full.',
-			});
+			};
 		}
 		const { payload } = fetched;
 
@@ -229,10 +258,10 @@ export function createSyncHandler(options: SyncOptions): SyncHandler {
 				);
 				await within(store.set(VERSION_KEY, payload.version), STORAGE_TIMEOUT, 'Writing the version');
 			} catch (error) {
-				return answer(502, {
+				return {
 					error: 'storage',
 					message: `The rules could not be written to storage (${store.name}): ${message(error)}`,
-				});
+				};
 			}
 		}
 
@@ -242,13 +271,80 @@ export function createSyncHandler(options: SyncOptions): SyncHandler {
 		if (unreachable.length > 0) {
 			warn(unreachableMessage(payload.rules, unreachable, trailingSlash));
 		}
-		const result: SyncResult = {
+		return {
 			version: payload.version,
 			count: payload.rules.length,
 			changed,
 			uncompilable: ascending(index.uncompilable),
 			trailingSlash: { setting: trailingSlash, unreachable },
 		};
-		return answer(200, result);
+	}
+
+	/** Syncs, then reports to WordPress how it went. Never rejects. */
+	async function syncAndReport(id: string, background: Background): Promise<void> {
+		let outcome: SyncResult | SyncFailure;
+		try {
+			outcome = await sync(background);
+		} catch (error) {
+			outcome = { error: 'storage', message: `The rules couldn't be used: ${message(error)}` };
+		}
+		if ('error' in outcome) {
+			warn(outcome.message);
+		}
+		try {
+			await options.report({ id, ...outcome });
+		} catch (error) {
+			if (error instanceof WordPressError && error.status === 409) {
+				return;
+			}
+			warn(
+				`The result of the sync couldn't be reported to WordPress, which notifies this site again when no report comes: ${message(error)}`,
+			);
+		}
+	}
+
+	return async (request, background) => {
+		if (request.method !== 'POST') {
+			return answer(405, { error: 'method', message: 'The sync route takes POST only.' }, { allow: 'POST' });
+		}
+
+		const secret = options.secret() ?? '';
+		const problem = secretProblem(secret);
+		if (problem !== null) {
+			return answer(503, { error: 'no-secret', message: problem });
+		}
+
+		const url = new URL(request.url);
+		const body = new Uint8Array(await request.arrayBuffer());
+		const verification = await verify(
+			secret,
+			{
+				method: request.method,
+				path: url.pathname + url.search,
+				body,
+				timestamp: request.headers.get(TIMESTAMP_HEADER),
+				signature: request.headers.get(SIGNATURE_HEADER),
+			},
+			Math.floor(now() / 1000),
+		);
+		if (verification !== 'valid') {
+			return answer(401, { error: 'signature', signature: verification, message: SIGNATURE_MESSAGES[verification] });
+		}
+
+		const id = notifyId(body);
+		if (id === null) {
+			return answer(400, {
+				error: 'request',
+				message: `The notify's body isn't {"event":"${NOTIFY_EVENT}","id":"…"} with an ID of 32 lowercase hex digits.`,
+			});
+		}
+
+		const unusable = options.wordpressProblem?.() ?? null;
+		if (unusable !== null) {
+			return answer(502, { error: 'wordpress', message: unusable });
+		}
+
+		background(syncAndReport(id, background));
+		return answer(202, { id });
 	};
 }

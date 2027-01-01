@@ -1,7 +1,8 @@
 /**
- * A client for the WordPress plugin's REST routes: one `GET` with a timeout and one retry, signed
- * with the shared secret or sent with an Application Password, with `If-None-Match`, and a check
- * of the payload's `schema` before anyone reads it.
+ * A client for the WordPress plugin's REST routes: a `GET` with `If-None-Match` and a check of the
+ * payload's `schema` before anyone reads it, and a `POST` of a JSON body. Each request has a
+ * timeout and one retry, and is signed with the shared secret or sent with an Application
+ * Password.
  */
 import { sign, type Verification } from './signing.js';
 
@@ -28,8 +29,8 @@ export interface WordPressClientOptions {
 	auth: SecretAuth | ApplicationPasswordAuth;
 	/**
 	 * How long one attempt may take, in milliseconds, the body included. Default: 6000, so that
-	 * two attempts and the pause between them fit inside the 15 seconds the plugin waits for a
-	 * frontend to answer its notify.
+	 * a sync's pull of the rules and its report, each with two attempts and the pause between
+	 * them, fit inside the 30 seconds Cloudflare Workers give work after the response.
 	 */
 	timeout?: number | undefined;
 	/** The pause before the retry, in milliseconds. Default: 500. */
@@ -63,6 +64,12 @@ export type GetResult =
 			status: 304;
 	  };
 
+/** WordPress's answer to a `POST`: a status from 200 to 299, and the body as JSON. */
+export interface PostResult {
+	status: number;
+	data: unknown;
+}
+
 export interface WordPressClient {
 	/** The REST API's root that routes are resolved against. */
 	readonly restUrl: URL;
@@ -75,6 +82,14 @@ export interface WordPressClient {
 	 *   with something that isn't a payload of the schema asked for.
 	 */
 	get(route: string, options: GetOptions): Promise<GetResult>;
+	/**
+	 * Sends a JSON body to a route with `POST`, such as the report of a sync to
+	 * `wpdoctor/v1/redirects/report`.
+	 *
+	 * @throws {WordPressError} When WordPress can't be reached, refuses the request (any status
+	 *   outside 200–299), or answers with something that isn't JSON.
+	 */
+	post(route: string, body: unknown): Promise<PostResult>;
 }
 
 /**
@@ -256,21 +271,51 @@ function unauthorizedMessage(auth: WordPressClientOptions['auth'], error: Return
 		: `WordPress refused the Application Password (401${error.code === undefined ? '' : ` ${error.code}`}).${said}`;
 }
 
-class Attempt {
+/** What one attempt sends: a GET of a payload, or a POST of a JSON body. */
+type Sent = { method: 'GET'; get: GetOptions } | { method: 'POST'; body: string };
+
+/** WordPress's refusal of a request, as a WordPressError. */
+function failure(auth: WordPressClientOptions['auth'], status: number, body: string): WordPressError {
+	const error = restError(body);
+	const details = { status, code: error.code, signature: error.signature };
+	if (status === 401) {
+		return new WordPressError('unauthorized', unauthorizedMessage(auth, error), details);
+	}
+	const said = error.message === undefined ? '' : `: ${error.message}`;
+	const code = error.code === undefined ? '' : ` ${error.code}`;
+	if (status === 403) {
+		return new WordPressError(
+			'forbidden',
+			`WordPress refused the request (403${code}): the user isn't allowed to do this${said}`,
+			details,
+		);
+	}
+	return new WordPressError('http', `WordPress answered ${String(status)}${code}${said || '.'}`, details);
+}
+
+class Attempt<T> {
 	constructor(
 		private readonly options: WordPressClientOptions,
 		private readonly url: URL,
-		private readonly get: GetOptions,
+		private readonly sent: Sent,
 	) {}
 
 	private async headers(): Promise<Record<string, string>> {
 		const headers: Record<string, string> = { Accept: 'application/json' };
-		if (this.get.ifNoneMatch !== undefined) {
-			headers['If-None-Match'] = this.get.ifNoneMatch;
+		const { sent } = this;
+		if (sent.method === 'GET' && sent.get.ifNoneMatch !== undefined) {
+			headers['If-None-Match'] = sent.get.ifNoneMatch;
+		}
+		if (sent.method === 'POST') {
+			headers['Content-Type'] = 'application/json';
 		}
 		const { auth } = this.options;
 		if ('secret' in auth) {
-			Object.assign(headers, await sign(auth.secret, { method: 'GET', path: this.url.pathname + this.url.search }));
+			const path = this.url.pathname + this.url.search;
+			Object.assign(
+				headers,
+				await sign(auth.secret, { method: sent.method, path, body: sent.method === 'POST' ? sent.body : '' }),
+			);
 		} else {
 			headers.Authorization = `Basic ${base64(`${auth.username}:${auth.applicationPassword}`)}`;
 		}
@@ -278,7 +323,7 @@ class Attempt {
 	}
 
 	/** The answer, or the error the attempt ended with: always a WordPressError. */
-	async run(): Promise<GetResult | WordPressError> {
+	async run(): Promise<T | WordPressError> {
 		const timeout = this.options.timeout ?? DEFAULT_TIMEOUT;
 		const controller = new AbortController();
 		const timer = setTimeout(() => {
@@ -308,19 +353,21 @@ class Attempt {
 		}
 	}
 
-	private async request(signal: AbortSignal): Promise<GetResult> {
+	private async request(signal: AbortSignal): Promise<T> {
 		const fetcher = this.options.fetch ?? globalThis.fetch;
+		const { sent } = this;
 		const response = await fetcher(this.url, {
-			method: 'GET',
+			method: sent.method,
 			headers: await this.headers(),
+			...(sent.method === 'POST' ? { body: sent.body } : {}),
 			redirect: 'manual',
 			signal,
 		});
 		const { status } = response;
 
-		if (status === 304) {
+		if (status === 304 && sent.method === 'GET') {
 			await response.body?.cancel();
-			return { status: 304 };
+			return { status: 304 } as T;
 		}
 		if (status >= 300 && status < 400) {
 			await response.body?.cancel();
@@ -333,21 +380,17 @@ class Attempt {
 		}
 
 		const body = await response.text();
+		if (sent.method === 'POST') {
+			if (status < 200 || status >= 300) {
+				throw failure(this.options.auth, status, body);
+			}
+			return { status, data: this.json(response, status, body) } as T;
+		}
 		if (status !== 200) {
-			throw this.failure(status, body);
+			throw failure(this.options.auth, status, body);
 		}
 
-		let data: unknown;
-		try {
-			data = JSON.parse(body);
-		} catch (error) {
-			const type = response.headers.get('Content-Type') ?? 'none';
-			throw new WordPressError(
-				'invalid-response',
-				`WordPress's answer from ${this.url.href} isn't JSON (Content-Type: ${type}).`,
-				{ status, cause: error },
-			);
-		}
+		const data = this.json(response, status, body);
 		if (!isObject(data) || !('schema' in data)) {
 			throw new WordPressError(
 				'schema',
@@ -357,32 +400,28 @@ class Attempt {
 				},
 			);
 		}
-		if (data.schema !== this.get.schema) {
+		if (data.schema !== sent.get.schema) {
 			throw new WordPressError(
 				'schema',
-				`WordPress answered with schema ${JSON.stringify(data.schema)}, and this package reads schema ${String(this.get.schema)}. Update the WordPress plugin and the Astro packages to versions that match.`,
+				`WordPress answered with schema ${JSON.stringify(data.schema)}, and this package reads schema ${String(sent.get.schema)}. Update the WordPress plugin and the Astro packages to versions that match.`,
 				{ status },
 			);
 		}
-		return { status: 200, data: data as Payload, etag: response.headers.get('ETag') };
+		return { status: 200, data: data as Payload, etag: response.headers.get('ETag') } as T;
 	}
 
-	private failure(status: number, body: string): WordPressError {
-		const error = restError(body);
-		const details = { status, code: error.code, signature: error.signature };
-		if (status === 401) {
-			return new WordPressError('unauthorized', unauthorizedMessage(this.options.auth, error), details);
-		}
-		const said = error.message === undefined ? '' : `: ${error.message}`;
-		const code = error.code === undefined ? '' : ` ${error.code}`;
-		if (status === 403) {
-			return new WordPressError(
-				'forbidden',
-				`WordPress refused the request (403${code}): the user isn't allowed to do this${said}`,
-				details,
+	/** The body as JSON. */
+	private json(response: Response, status: number, body: string): unknown {
+		try {
+			return JSON.parse(body);
+		} catch (error) {
+			const type = response.headers.get('Content-Type') ?? 'none';
+			throw new WordPressError(
+				'invalid-response',
+				`WordPress's answer from ${this.url.href} isn't JSON (Content-Type: ${type}).`,
+				{ status, cause: error },
 			);
 		}
-		return new WordPressError('http', `WordPress answered ${String(status)}${code}${said || '.'}`, details);
 	}
 }
 
@@ -437,22 +476,28 @@ export function wordpressClient(options: WordPressClientOptions): WordPressClien
 	return {
 		restUrl: new URL(restUrl),
 		endpoint,
-		async get(route, getOptions) {
-			const attempt = (): Promise<GetResult | WordPressError> =>
-				new Attempt(options, endpoint(route), getOptions).run();
-			const first = await attempt();
-			if (!(first instanceof WordPressError)) {
-				return first;
-			}
-			if (!retryable(first)) {
-				throw first;
-			}
-			await pause(options.retryDelay ?? DEFAULT_RETRY_DELAY);
-			const second = await attempt();
-			if (second instanceof WordPressError) {
-				throw retried(second);
-			}
-			return second;
+		get: (route, getOptions) =>
+			withRetry(() => new Attempt<GetResult>(options, endpoint(route), { method: 'GET', get: getOptions }).run()),
+		post: (route, body) => {
+			const json = JSON.stringify(body);
+			return withRetry(() => new Attempt<PostResult>(options, endpoint(route), { method: 'POST', body: json }).run());
 		},
 	};
+
+	/** One attempt, and a second after a pause when the first may succeed next time. */
+	async function withRetry<T>(attempt: () => Promise<T | WordPressError>): Promise<T> {
+		const first = await attempt();
+		if (!(first instanceof WordPressError)) {
+			return first;
+		}
+		if (!retryable(first)) {
+			throw first;
+		}
+		await pause(options.retryDelay ?? DEFAULT_RETRY_DELAY);
+		const second = await attempt();
+		if (second instanceof WordPressError) {
+			throw retried(second);
+		}
+		return second;
+	}
 }

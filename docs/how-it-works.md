@@ -10,7 +10,8 @@ packages exchange, with test data both sides are held to: [contract/README.md](.
 ### How it stays current
 
 - When the rules change, the WordPress plugin sends a signed notify to the sync route. The route
-  pulls the rules from WordPress, writes them to the store, and uses them at once.
+  accepts it at once, then pulls the rules from WordPress, writes them to the store, uses them,
+  and reports the result to WordPress.
 - Every server instance keeps the rules in memory, and checks the store's version at most every
   `checkInterval` seconds, after answering, so a request never waits for it.
 - An instance with no rules yet reads them from the store, or else from WordPress, and fills an
@@ -20,19 +21,34 @@ packages exchange, with test data both sides are held to: [contract/README.md](.
 
 ### The sync route
 
-`POST {base}{syncPath}`, injected by the integration. It answers as the plugin expects
+`POST {base}{syncPath}`, injected by the integration. It answers at once, as the plugin expects
 ([`contract/notify.json`](../contract/notify.json)):
 
-| Status | When                                                                                                   |
-| ------ | ------------------------------------------------------------------------------------------------------ |
-| 200    | The rules are pulled and stored: `{ version, count, changed, uncompilable, trailingSlash }`            |
-| 401    | The signature failed. `expired` or `future` means the clocks disagree, not the secret                  |
-| 503    | `WPDOCTOR_SECRET` isn't set, or is shorter than 32 bytes                                               |
-| 502    | WordPress couldn't give the rules (or the site has no address for it), or the store couldn't take them |
-| 405    | Anything but `POST`                                                                                    |
+| Status | When                                                                                  |
+| ------ | ------------------------------------------------------------------------------------- |
+| 202    | Accepted: `{ id }`, the notify's ID. The sync runs after the answer                   |
+| 400    | The signature is valid, but the body isn't `{"event":"redirects.changed","id":"…"}`   |
+| 401    | The signature failed. `expired` or `future` means the clocks disagree, not the secret |
+| 503    | `WPDOCTOR_SECRET` isn't set, or is shorter than 32 bytes                              |
+| 502    | The site has no usable WordPress address: `WPDOCTOR_WORDPRESS_URL` or `wordpressUrl`  |
+| 405    | Anything but `POST`                                                                   |
+
+After a 202 the route pulls the rules, stores them and uses them, in the background (the
+platform's `waitUntil` where it has one), and then reports to WordPress with a signed
+`POST wpdoctor/v1/redirects/report`: the notify's ID with
+`{ version, count, changed, uncompilable, trailingSlash }`, or with
+`{ error: 'wordpress' | 'storage', message }`. A failure is logged as well. WordPress records the
+report only for the last notify it sent, and notifies again when no report comes within a minute.
+
+Why not answer when the rules are stored, as a plain webhook would: while WordPress waits for the
+answer, one of its PHP workers is busy, and the route's pull of the rules needs another. A site
+with two workers, as Local and many small hosts have, then stalls when two changes come within a
+second or so: each worker waits for a pull that no free worker can serve, until the pulls time
+out. Answering first leaves the worker free.
 
 The signature covers the method, the path and the body, and is good for 5 minutes. A notify sent
-again within them is answered again, which is harmless: a sync only pulls.
+again within them is answered again, which is harmless: a sync only pulls, and WordPress takes
+only the report for its last notify.
 
 ### The matcher
 
@@ -87,7 +103,7 @@ use: at least 32 bytes in UTF-8 (`MIN_SECRET_LENGTH`), as the WordPress plugin r
 
 ### WordPress client
 
-`wordpressClient()` reads the WPDoctor plugin's REST routes:
+`wordpressClient()` reads the WPDoctor plugin's REST routes, and sends to them:
 
 ```js
 import { wordpressClient, WordPressError } from '@wpdoctor/astro-redirect-sync-core';
@@ -105,6 +121,9 @@ if (result.status === 304) {
   result.data; // the payload, with schema 1
   result.etag; // its ETag, for the next ifNoneMatch
 }
+
+// A JSON body with POST, such as a sync's report. Any 2xx is an answer; anything else throws.
+const { status, data } = await wordpress.post('wpdoctor/v1/redirects/report', report);
 ```
 
 | Option       | Default            | What it does                                                                                                 |
@@ -117,9 +136,9 @@ if (result.status === 304) {
 | `fetch`      | the global `fetch` | The `fetch` to use                                                                                           |
 
 Each request is tried once more after a timeout, a failed connection or a 5xx answer, and signed
-again for the retry. Two attempts and the pause fit inside the 15 seconds the plugin waits for a
-frontend to answer its notify. Redirects aren't followed: the signature covers the path, so set
-`url` to the address WordPress answers at.
+again for the retry. A sync's pull and its report, each with two attempts and the pause, fit inside
+the 30 seconds Cloudflare Workers give work after the response. Redirects aren't followed: the
+signature covers the path, so set `url` to the address WordPress answers at.
 
 A request that fails throws a `WordPressError`, whose `message` says what happened in words and
 whose `kind` says what kind of failure it was:

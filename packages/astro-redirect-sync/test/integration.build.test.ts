@@ -18,7 +18,11 @@ vi.setConfig({ testTimeout: 30_000, hookTimeout: 120_000 });
 const ASTRO = join(dirname(createRequire(import.meta.url).resolve('astro/package.json')), 'bin/astro.mjs');
 const FIXTURES = fileURLToPath(new URL('fixtures/', import.meta.url));
 const SECRET = 'fixture-secret-0123456789abcdef0123456789';
-const BODY = '{"event":"redirects.changed"}';
+
+/** A notify's body with a new ID, as the plugin sends it. */
+function notifyBody(id = crypto.randomUUID().replaceAll('-', '')): string {
+	return JSON.stringify({ event: 'redirects.changed', id });
+}
 
 function rule(id: number, source: string, target: string, regex = false): RedirectRule {
 	return {
@@ -55,14 +59,33 @@ async function payloadOf(rules: RedirectRule[], generatedAt: string): Promise<Ru
 	};
 }
 
-/** A WordPress whose rules endpoint answers with `current`. */
-const wordpress = { current: undefined as RulesPayload | undefined, url: '', server: undefined as Server | undefined };
+/** A WordPress whose rules endpoint answers with `current`, and that keeps every report. */
+const wordpress = {
+	current: undefined as RulesPayload | undefined,
+	url: '',
+	server: undefined as Server | undefined,
+	reports: [] as { id: string; [field: string]: unknown }[],
+};
 
 const servers: ChildProcess[] = [];
 
 beforeAll(async () => {
 	wordpress.current = await payloadOf(RULES, '2027-01-01T00:00:00Z');
 	const server = createServer((request, response) => {
+		if (
+			request.method === 'POST' &&
+			request.url === '/wp-json/wpdoctor/v1/redirects/report' &&
+			request.headers['x-wpdoctor-signature'] !== undefined
+		) {
+			let body = '';
+			request.on('data', (chunk: Buffer) => (body += chunk.toString()));
+			request.on('end', () => {
+				wordpress.reports.push(JSON.parse(body) as { id: string });
+				response.writeHead(200, { 'content-type': 'application/json' });
+				response.end('{"recorded":true}');
+			});
+			return;
+		}
 		if (request.url === '/wp-json/wpdoctor/v1/redirects' && request.headers['x-wpdoctor-signature'] !== undefined) {
 			response.writeHead(200, { 'content-type': 'application/json' });
 			response.end(JSON.stringify(wordpress.current));
@@ -141,14 +164,30 @@ function get(url: string): Promise<Response> {
 }
 
 /** A notify, signed for the path of `url` as the plugin signs it. */
-async function notify(url: string, secret = SECRET): Promise<Response> {
-	const headers = await sign(secret, { method: 'POST', path: new URL(url).pathname, body: BODY });
+async function notify(url: string, secret = SECRET, body = notifyBody()): Promise<Response> {
+	const headers = await sign(secret, { method: 'POST', path: new URL(url).pathname, body });
 	return fetch(url, {
 		method: 'POST',
 		redirect: 'manual',
 		headers: { 'content-type': 'application/json', ...headers },
-		body: BODY,
+		body,
 	});
+}
+
+/** A notify that is accepted, and the report the site sends WordPress for it. */
+async function sync(url: string): Promise<Record<string, unknown>> {
+	const id = crypto.randomUUID().replaceAll('-', '');
+	const answer = await notify(url, SECRET, notifyBody(id));
+	expect(answer.status).toBe(202);
+	expect(await answer.json()).toEqual({ id });
+	for (let attempt = 0; attempt < 200; attempt += 1) {
+		const report = wordpress.reports.find((entry) => entry.id === id);
+		if (report !== undefined) {
+			return report;
+		}
+		await new Promise((resolve) => setTimeout(resolve, 25));
+	}
+	throw new Error(`No report came for the notify to ${url}`);
 }
 
 async function expectBuilt(fixture: string, env: Record<string, string> = {}): Promise<string> {
@@ -205,9 +244,9 @@ describe('server output', () => {
 	});
 
 	test('the sync route: signed notifies pull the rules, and the middleware uses them next', async () => {
-		const unchanged = await notify(`${site}/_wpdoctor/redirect-sync`);
-		expect(unchanged.status).toBe(200);
-		expect(await unchanged.json()).toEqual({
+		const unchanged = await sync(`${site}/_wpdoctor/redirect-sync`);
+		expect(unchanged).toEqual({
+			id: unchanged.id,
 			version: wordpress.current?.version,
 			count: RULES.length,
 			changed: false,
@@ -219,17 +258,17 @@ describe('server output', () => {
 		const previous = wordpress.current;
 		wordpress.current = await payloadOf(rules, '2027-01-01T00:05:00Z');
 		try {
-			const changed = await notify(`${site}/_wpdoctor/redirect-sync`);
-			expect(await changed.json()).toMatchObject({ version: wordpress.current.version, changed: true });
+			const changed = await sync(`${site}/_wpdoctor/redirect-sync`);
+			expect(changed).toMatchObject({ version: wordpress.current.version, changed: true });
 			expect((await get(`${site}/old-page`)).headers.get('location')).toBe('/newer-page');
 		} finally {
 			wordpress.current = previous;
-			await notify(`${site}/_wpdoctor/redirect-sync`);
+			await sync(`${site}/_wpdoctor/redirect-sync`);
 		}
 	});
 
 	test('the sync route refuses what isn’t a signed POST', async () => {
-		const unsigned = await fetch(`${site}/_wpdoctor/redirect-sync`, { method: 'POST', body: BODY });
+		const unsigned = await fetch(`${site}/_wpdoctor/redirect-sync`, { method: 'POST', body: notifyBody() });
 		expect(unsigned.status).toBe(401);
 		expect(await unsigned.json()).toMatchObject({ error: 'signature', signature: 'malformed' });
 		expect((await notify(`${site}/_wpdoctor/redirect-sync`, 'another-secret-0123456789abcdef0123')).status).toBe(401);
@@ -272,7 +311,7 @@ describe('middleware: false, with redirectMiddleware() in the site’s own seque
 	});
 
 	test('the sync route is still there', async () => {
-		expect((await notify(`${site}/_wpdoctor/redirect-sync`)).status).toBe(200);
+		expect(await sync(`${site}/_wpdoctor/redirect-sync`)).toMatchObject({ count: RULES.length });
 	});
 });
 
@@ -285,9 +324,7 @@ describe('a base, trailingSlash: always, and a sync path of its own', () => {
 	});
 
 	test('the sync route answers at the base and sync path exactly, signed for that path', async () => {
-		const answer = await notify(`${site}/shop/hooks/redirect-sync.json`);
-		expect(answer.status).toBe(200);
-		expect(await answer.json()).toMatchObject({ count: RULES.length });
+		expect(await sync(`${site}/shop/hooks/redirect-sync.json`)).toMatchObject({ count: RULES.length });
 	});
 
 	test('rules are matched against the path as requested, the base included', async () => {
@@ -297,7 +334,7 @@ describe('a base, trailingSlash: always, and a sync path of its own', () => {
 	});
 
 	test('a rule Astro’s own redirect keeps from firing is answered as unreachable, as it behaves', async () => {
-		const sync = `${site}/shop/hooks/redirect-sync.json`;
+		const route = `${site}/shop/hooks/redirect-sync.json`;
 		const rules = [
 			rule(10, '/shop/strict', '/elsewhere'),
 			{ ...rule(11, '/shop/loose', '/elsewhere'), ignoreTrailing: true },
@@ -308,8 +345,7 @@ describe('a base, trailingSlash: always, and a sync path of its own', () => {
 		const previous = wordpress.current;
 		wordpress.current = await payloadOf(rules, '2027-01-01T00:10:00Z');
 		try {
-			const answer = await notify(sync);
-			expect(await answer.json()).toMatchObject({ trailingSlash: { setting: 'always', unreachable: [10, 13] } });
+			expect(await sync(route)).toMatchObject({ trailingSlash: { setting: 'always', unreachable: [10, 13] } });
 
 			// Astro adds the slash first, and the strict rules don't match the path it redirects to.
 			for (const path of ['/shop/strict', '/shop/dated/2026']) {
@@ -325,7 +361,7 @@ describe('a base, trailingSlash: always, and a sync path of its own', () => {
 			expect((await get(`${site}/shop/slashed/`)).headers.get('location')).toBe('/elsewhere');
 		} finally {
 			wordpress.current = previous;
-			await notify(sync);
+			await sync(route);
 		}
 	});
 });
@@ -372,9 +408,8 @@ describe('no options, as astro add writes it: the WordPress address from WPDOCTO
 
 	test('with the variable: the rules are pulled from there, and the site redirects', async () => {
 		const site = await serve('no-options', { WPDOCTOR_SECRET: SECRET, WPDOCTOR_WORDPRESS_URL: wordpress.url });
-		const synced = await notify(`${site}/_wpdoctor/redirect-sync`);
-		expect(synced.status).toBe(200);
-		expect(await synced.json()).toMatchObject({ version: wordpress.current?.version, count: RULES.length });
+		const synced = await sync(`${site}/_wpdoctor/redirect-sync`);
+		expect(synced).toMatchObject({ version: wordpress.current?.version, count: RULES.length });
 		expect((await get(`${site}/old-page`)).headers.get('location')).toBe('/new-page');
 	});
 
@@ -387,7 +422,7 @@ describe('no options, as astro add writes it: the WordPress address from WPDOCTO
 		expect(await refused.json()).toEqual({
 			error: 'wordpress',
 			message:
-				"The rules couldn't be pulled from WordPress: This site has no WordPress address to pull the rules from: set the server environment variable WPDOCTOR_WORDPRESS_URL, or the integration's wordpressUrl option.",
+				"This site has no WordPress address to pull the rules from: set the server environment variable WPDOCTOR_WORDPRESS_URL, or the integration's wordpressUrl option.",
 		});
 	});
 });

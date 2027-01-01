@@ -11,11 +11,11 @@ import {
 	type WordPressClient,
 } from '@wpdoctor/astro-redirect-sync-core';
 import { matchRule, type RuleIndex, type RuleMatch } from '../matcher/index.js';
-import { fetchRules } from '../wordpress.js';
+import { REPORT_ROUTE, fetchRules } from '../wordpress.js';
 import { backgroundFor } from './background.js';
 import { createRedirectMiddleware, type RedirectMiddlewareOptions } from './middleware.js';
 import { WORDPRESS_URL_VARIABLE, exclusionTest, isWordPressUrl, type RuntimeSettings } from './settings.js';
-import { createRedirectStore, type RedirectStore } from './store.js';
+import { createRedirectStore, message, type RedirectStore } from './store.js';
 import { SECRET_VARIABLE, createSyncHandler } from './sync.js';
 
 export interface RuntimeOptions {
@@ -138,6 +138,15 @@ export function createRuntime(options: RuntimeOptions): Runtime {
 		secret: options.secret,
 		storage,
 		fetchRules: () => pull(),
+		report: (report) => wordpress().post(REPORT_ROUTE, report),
+		wordpressProblem: () => {
+			try {
+				wordpress();
+				return null;
+			} catch (error) {
+				return message(error);
+			}
+		},
 		store,
 		trailingSlash: settings.trailingSlash,
 		warn: options.warn,

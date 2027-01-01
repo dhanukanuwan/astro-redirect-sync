@@ -1,9 +1,10 @@
 // The e2e suite, run by e2e/run.mjs with the site and WordPress already up: rules are changed in
 // WordPress through Redirection's REST API, as its admin screen does, and the site must follow.
 //
-// The plugin notifies the site at the end of the request that changed the rules, and the site
-// pulls them before it answers the notify. So the site follows within FOLLOW_WITHIN of WordPress's
-// answer, not after a checkInterval or pollInterval: those are for instances no notify reaches.
+// The plugin notifies the site at the end of the request that changed the rules; the site accepts
+// the notify at once, then pulls the rules and reports the sync to WordPress. So the site follows
+// within FOLLOW_WITHIN of WordPress's answer, not after a checkInterval or pollInterval: those are
+// for instances no notify reaches.
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -107,6 +108,22 @@ function status() {
 	return rows.find((row) => row.frontend === site.frontend);
 }
 
+/**
+ * The plugin's record once the site's report has come: the site uses the rules just before it
+ * reports, so the record can be a moment behind the redirects.
+ */
+async function reported(expected) {
+	let last;
+	for (const started = Date.now(); Date.now() - started < FOLLOW_WITHIN;) {
+		last = status();
+		if (last?.result !== 'pending') {
+			break;
+		}
+		await new Promise((resolve) => setTimeout(resolve, 250));
+	}
+	expect(last).toMatchObject(expected);
+}
+
 /** The site's Workers KV namespace, through Miniflare's Local Explorer, which answers on loopback. */
 const kv = {
 	async namespace() {
@@ -167,7 +184,7 @@ describe(`${site.dir} with WordPress`, () => {
 
 		const response = await fetch(`${site.local}/about/`, { redirect: 'manual' });
 		expect(response.headers.get('x-redirect-by')).toBe('redirection');
-		expect(status()).toMatchObject({ result: 'ok', attempt: 0, rules: 1, skipped: 0 });
+		await reported({ result: 'ok', attempt: 0, rules: 1, skipped: 0 });
 	});
 
 	test('the rule edited: the site follows the new target', async () => {
@@ -180,14 +197,14 @@ describe(`${site.dir} with WordPress`, () => {
 		await redirection('POST', '/bulk/redirect/delete', { items: [id] });
 		const took = await follows('/about/', { status: 404 });
 		console.log(`  deleted: followed in ${String(took)} ms`);
-		expect(status()).toMatchObject({ result: 'ok', rules: 0 });
+		await reported({ result: 'ok', rules: 0 });
 	});
 
 	test('a rule for an excluded path: the site has it, and still answers the path itself', async () => {
 		await create('/api/status', '/elsewhere/');
 		await create('/contact/', '/elsewhere/');
 		await follows('/contact/', { status: 301, location: '/elsewhere/' });
-		expect(status()).toMatchObject({ result: 'ok', rules: 2 });
+		await reported({ result: 'ok', rules: 2 });
 
 		const response = await fetch(`${site.local}/api/status`, { redirect: 'manual' });
 		expect(response.status).toBe(200);

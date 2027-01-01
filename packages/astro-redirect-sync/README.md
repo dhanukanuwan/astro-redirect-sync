@@ -244,8 +244,9 @@ Then deploy as you normally do.
 2. Under **Frontend URLs**, enter the Astro site's public address, such as `https://www.example.com`.
    If the site has a `base` in `astro.config.mjs`, include it: `https://example.com/shop`.
 3. Press **Save Changes**, then **Sync now** at the top.
-4. The **Result** column should say **Synced: new rules**, and **Rules** how many redirects the site
-   holds. If it says something else, see the
+4. The **Result** column says **Waiting for the report** for a moment: the site has the notice and
+   is fetching the redirects. Reload the page. It should then say **Synced: new rules**, and
+   **Rules** how many redirects the site holds. If it says something else, see the
    [plugin's troubleshooting table](https://github.com/dhanukanuwan/wpdoctor-redirection-sync-for-astro#the-result-in-the-sync-status),
    and the Astro server's log.
 
@@ -441,7 +442,10 @@ const listed = urls.filter((url) => index === null || !hasRule(index, url));
 The plugin's
 [troubleshooting table](https://github.com/dhanukanuwan/wpdoctor-redirection-sync-for-astro#the-result-in-the-sync-status)
 explains each result. The Astro server's log says more: messages from this package start with
-`[redirect-sync]`, and the sync's answer is in the status panel after "Said:".
+`[redirect-sync]`, and what the site reported is in the status panel after "Said:".
+
+If the result stays **Waiting for the report**, the site accepted the notice but its report never
+reached WordPress. Its log says why: look for `couldn't be reported to WordPress`, below.
 
 ### Messages in the server log
 
@@ -458,6 +462,7 @@ explains each result. The Astro server's log says more: messages from this packa
 | `WordPress's answer from … isn't JSON`                                              | The address doesn't lead to WordPress's REST API. Check it, and for a WordPress without pretty permalinks set `restUrl`.                                                                                                                                                                                          |
 | `WordPress answered 404 rest_no_route`                                              | The WPDoctor plugin isn't active on that WordPress.                                                                                                                                                                                                                                                               |
 | `WordPress answered with schema …`                                                  | The plugin and this package don't match: update both to their newest versions.                                                                                                                                                                                                                                    |
+| `The result of the sync couldn't be reported to WordPress, …`                       | The site has the redirects, but couldn't tell WordPress. The message after it says why: usually the same as for the lines above. `WordPress answered 404 rest_no_route` means the plugin is older than this package: update it. WordPress notifies the site again after a minute.                                 |
 | `The rules could not be written to storage` / `The store couldn't be read`          | The store isn't reachable: check its binding or variables (step 2 and 3), and that it exists.                                                                                                                                                                                                                     |
 | `N Redirection rules never fire on this site: with trailingSlash: …`                | Some redirects can't fire with your `trailingSlash`: see [Trailing slashes](#trailing-slashes).                                                                                                                                                                                                                   |
 | `There are no redirect rules yet, and WordPress couldn't give them`                 | The first fetch failed; the message after it says why. The site tries again every 10 seconds and serves pages meanwhile.                                                                                                                                                                                          |

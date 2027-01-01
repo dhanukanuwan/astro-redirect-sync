@@ -27,6 +27,7 @@ export {
 	type GetOptions,
 	type GetResult,
 	type Payload,
+	type PostResult,
 	type SecretAuth,
 	type WordPressClient,
 	type WordPressClientOptions,
