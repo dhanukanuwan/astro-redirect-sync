@@ -35,7 +35,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p test/tsconfig.json",
-    "check:package": "publint --strict && attw --pack . --profile esm-only"
+    "check:package": "cmp ../../LICENSE LICENSE && publint --strict && attw --pack . --profile esm-only"
   },
   "publishConfig": {
     "access": "public",
