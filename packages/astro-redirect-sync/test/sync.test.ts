@@ -18,7 +18,7 @@ import {
 	rulesKey,
 	type RedirectStore,
 } from '../src/runtime/store.js';
-import { DEFAULT_SYNC_PATH, createSyncHandler, type SyncOptions } from '../src/runtime/sync.js';
+import { DEFAULT_SYNC_PATH, createSyncHandler, type SyncOptions, type SyncReport } from '../src/runtime/sync.js';
 import { rulesVersion, type FetchedRules, type RulesPayload } from '../src/wordpress.js';
 
 const SECRET = notify.secret;
@@ -31,6 +31,15 @@ function contractAnswer(name: string): { status: number; body: unknown } {
 		throw new Error(`notify.json has no answer named ${name}`);
 	}
 	return { status: found.status, body: found.body };
+}
+
+/** The body of the contract's report of that name. */
+function contractReport(name: string): unknown {
+	const found = notify.report.requests.find((candidate) => candidate.name === name);
+	if (found === undefined) {
+		throw new Error(`notify.json has no report named ${name}`);
+	}
+	return JSON.parse(found.body);
 }
 
 type ContractNotify = (typeof notify.requests)[number];
@@ -47,6 +56,8 @@ function contractNotify(frontend: string): ContractNotify {
 const rootNotify = contractNotify('https://www.example.com');
 /** The contract's notify to a frontend at https://example.com/shop. */
 const shopNotify = contractNotify('https://example.com/shop');
+/** The body of the contract's notifies. */
+const NOTIFY_BODY = rootNotify.body;
 
 function contractRequest(sent: ContractNotify, url = sent.url): Request {
 	return new Request(url, { method: sent.method, headers: sent.headers, body: sent.body });
@@ -58,7 +69,7 @@ async function signedRequest(
 	{
 		method = 'POST',
 		signedMethod = method,
-		body = notify.body,
+		body = NOTIFY_BODY,
 	}: { method?: string; signedMethod?: string; body?: string } = {},
 ): Promise<Request> {
 	const path = new URL(url).pathname;
@@ -140,11 +151,29 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
+/** Waits for all the background work, including work that background work started. */
+async function settled(): Promise<void> {
+	let seen = -1;
+	while (seen !== pending.length) {
+		seen = pending.length;
+		await Promise.all(pending);
+	}
+}
+
+interface Handled {
+	status: number;
+	body: unknown;
+	response: Response;
+	/** The report the sync sent after this answer, if it sent one. */
+	report: SyncReport | undefined;
+}
+
 interface Setup {
 	storage: ReturnType<typeof fakeStorage>;
 	store: RedirectStore;
 	fetches: number;
-	handle: (request: Request) => Promise<{ status: number; body: unknown; response: Response }>;
+	reports: SyncReport[];
+	handle: (request: Request) => Promise<Handled>;
 }
 
 function setup(overrides: Partial<SyncOptions> & { fetched?: () => Promise<FetchedRules> } = {}): Setup {
@@ -153,15 +182,22 @@ function setup(overrides: Partial<SyncOptions> & { fetched?: () => Promise<Fetch
 	const result: Setup = {
 		storage,
 		fetches: 0,
+		reports: [],
 		store: createRedirectStore({
 			storage: () => Promise.resolve(storage.storage),
 			fetchRules: () => Promise.reject(new Error('the store under test never fetches')),
 			warn: (text) => warnings.push(text),
 		}),
 		handle: async (request) => {
+			const before = result.reports.length;
 			const response = await handler(request, background);
-			await Promise.all(pending);
-			return { status: response.status, body: await response.clone().json(), response };
+			await settled();
+			return {
+				status: response.status,
+				body: await response.clone().json(),
+				response,
+				report: result.reports[before],
+			};
 		},
 	};
 	const handler = createSyncHandler({
@@ -171,10 +207,14 @@ function setup(overrides: Partial<SyncOptions> & { fetched?: () => Promise<Fetch
 			result.fetches += 1;
 			return fetched();
 		},
+		report: (report) => {
+			result.reports.push(report);
+			return Promise.resolve();
+		},
 		store: result.store,
 		warn: (text) => warnings.push(text),
 		now: () => NOW,
-		// The contract's answers are for a frontend with trailingSlash: 'always'.
+		// The contract's reports are for a frontend with trailingSlash: 'always'.
 		trailingSlash: 'always',
 		...rest,
 	});
@@ -183,24 +223,53 @@ function setup(overrides: Partial<SyncOptions> & { fetched?: () => Promise<Fetch
 
 describe('a notify as the contract signs it', () => {
 	test.each(notify.requests.map((request) => [request.name, request] as const))(
-		'%s: verified, pulled, stored and answered as "synced"',
+		'%s: verified and accepted, then pulled, stored and reported as "synced"',
 		async (_name, sent) => {
 			const { handle, storage, store } = setup();
-			const { status, body } = await handle(contractRequest(sent));
-			expect({ status, body }).toEqual(contractAnswer('synced'));
+			const { status, body, report } = await handle(contractRequest(sent));
+			expect({ status, body }).toEqual(contractAnswer('accepted'));
+			expect(report).toEqual(contractReport('synced'));
 			expect(await storage.inner.get(VERSION_KEY)).toBe(payload.version);
 			expect(JSON.parse((await storage.inner.get(rulesKey(payload.version))) ?? 'null')).toEqual(payload);
 			expect(store.version).toBe(payload.version);
 		},
 	);
 
-	test('the same rules again: answered as "unchanged", and nothing is written', async () => {
+	test('the same rules again: reported as "unchanged", and nothing is written', async () => {
 		const { handle, storage } = setup();
 		await handle(contractRequest(rootNotify));
 		storage.state.writes = [];
-		const { status, body } = await handle(contractRequest(rootNotify));
-		expect({ status, body }).toEqual(contractAnswer('unchanged'));
+		const { status, report } = await handle(contractRequest(rootNotify));
+		expect(status).toBe(202);
+		expect(report).toEqual(contractReport('unchanged'));
 		expect(storage.state.writes).toEqual([]);
+	});
+
+	test('the answer does not wait for the sync', async () => {
+		const storage = fakeStorage();
+		const handler = createSyncHandler({
+			secret: () => SECRET,
+			storage: () => Promise.resolve(storage.storage),
+			fetchRules: () => new Promise(() => undefined),
+			report: () => Promise.resolve(),
+			store: createRedirectStore({
+				storage: () => Promise.resolve(storage.storage),
+				fetchRules: () => Promise.reject(new Error()),
+			}),
+			now: () => NOW,
+		});
+		const response = await handler(contractRequest(rootNotify), background);
+		expect(response.status).toBe(202);
+		expect(pending).toHaveLength(1);
+	});
+
+	test("the report carries the notify's own ID", async () => {
+		const { handle } = setup();
+		const body = JSON.stringify({ event: 'redirects.changed', id: 'c'.repeat(32) });
+		const { status, body: answered, report } = await handle(await signedRequest(rootNotify.url, { body }));
+		expect(status).toBe(202);
+		expect(answered).toEqual({ id: 'c'.repeat(32) });
+		expect(report).toMatchObject({ id: 'c'.repeat(32), version: payload.version });
 	});
 
 	test('the default path is the contract’s', () => {
@@ -229,7 +298,7 @@ describe('the signature', () => {
 	test('300 seconds either way is still in the window', async () => {
 		for (const now of [NOW + 300_000, NOW - 300_000]) {
 			const { handle } = setup({ now: () => now });
-			expect((await handle(contractRequest(rootNotify))).status).toBe(200);
+			expect((await handle(contractRequest(rootNotify))).status).toBe(202);
 		}
 	});
 
@@ -241,24 +310,24 @@ describe('the signature', () => {
 
 	test('malformed: no signature headers, 401 as the contract answers', async () => {
 		const { handle } = setup();
-		const { status, body } = await handle(new Request(rootNotify.url, { method: 'POST', body: notify.body }));
+		const { status, body } = await handle(new Request(rootNotify.url, { method: 'POST', body: NOTIFY_BODY }));
 		expect({ status, body }).toEqual(contractAnswer('malformed'));
 	});
 
 	test('a notify sent again within the window is answered again, and changes nothing', async () => {
 		const { handle, storage } = setup();
-		expect((await handle(contractRequest(rootNotify))).status).toBe(200);
+		expect((await handle(contractRequest(rootNotify))).status).toBe(202);
 		storage.state.writes = [];
 		const again = await handle(contractRequest(rootNotify));
-		expect(again.status).toBe(200);
-		expect(again.body).toMatchObject({ changed: false });
+		expect(again.status).toBe(202);
+		expect(again.report).toMatchObject({ changed: false });
 		expect(storage.state.writes).toEqual([]);
 	});
 
 	test('a notify replayed after the window: expired', async () => {
 		let now = NOW;
 		const { handle } = setup({ now: () => now });
-		expect((await handle(contractRequest(rootNotify))).status).toBe(200);
+		expect((await handle(contractRequest(rootNotify))).status).toBe(202);
 		now = NOW + 10 * 60_000;
 		expect((await handle(contractRequest(rootNotify))).body).toMatchObject({ signature: 'expired' });
 	});
@@ -298,21 +367,42 @@ describe('the signature', () => {
 		const url = `${rootNotify.url}?a=1`;
 		const headers = await sign(
 			SECRET,
-			{ method: 'POST', path: `${DEFAULT_SYNC_PATH}?a=1`, body: notify.body },
+			{ method: 'POST', path: `${DEFAULT_SYNC_PATH}?a=1`, body: NOTIFY_BODY },
 			notify.now,
 		);
-		const signed = new Request(url, { method: 'POST', headers: { ...headers }, body: notify.body });
-		expect((await handle(signed)).status).toBe(200);
-		const unsigned = new Request(url, { method: 'POST', headers: rootNotify.headers, body: notify.body });
+		const signed = new Request(url, { method: 'POST', headers: { ...headers }, body: NOTIFY_BODY });
+		expect((await handle(signed)).status).toBe(202);
+		const unsigned = new Request(url, { method: 'POST', headers: rootNotify.headers, body: NOTIFY_BODY });
 		expect((await handle(unsigned)).body).toMatchObject({ signature: 'bad-signature' });
 	});
 
-	test('the body is checked as bytes: a body that isn’t UTF-8 still verifies', async () => {
-		const { handle } = setup();
+	test('the body is checked as bytes: a body that isn’t UTF-8 still verifies, and is no notify', async () => {
+		const { handle, fetches } = setup();
 		const body = new Uint8Array([0xff, 0xfe, 0x00, 0x7b]);
 		const headers = await sign(SECRET, { method: 'POST', path: DEFAULT_SYNC_PATH, body }, notify.now);
 		const request = new Request(rootNotify.url, { method: 'POST', headers: { ...headers }, body });
-		expect((await handle(request)).status).toBe(200);
+		expect(await handle(request)).toMatchObject(contractAnswer('request'));
+		expect(fetches).toBe(0);
+	});
+});
+
+describe('the body', () => {
+	test.each([
+		['no ID', '{"event":"redirects.changed"}'],
+		['an ID in uppercase', `{"event":"redirects.changed","id":"${'A'.repeat(32)}"}`],
+		['an ID too short', `{"event":"redirects.changed","id":"${'a'.repeat(31)}"}`],
+		['an ID that is a number', '{"event":"redirects.changed","id":7}'],
+		['another event', `{"event":"rules.changed","id":"${'a'.repeat(32)}"}`],
+		['another field', `{"event":"redirects.changed","id":"${'a'.repeat(32)}","x":1}`],
+		['a list', '[]'],
+		['not JSON', 'redirects.changed'],
+		['empty', ''],
+	])('%s, signed right: 400, as the contract answers, and no sync', async (_name, body) => {
+		const setUp = setup();
+		const handled = await setUp.handle(await signedRequest(rootNotify.url, { body }));
+		expect({ status: handled.status, body: handled.body }).toEqual(contractAnswer('request'));
+		expect(setUp.fetches).toBe(0);
+		expect(setUp.reports).toEqual([]);
 	});
 });
 
@@ -353,75 +443,145 @@ describe('the secret', () => {
 		const { handle } = setup({ secret: () => env.secret });
 		expect((await handle(contractRequest(rootNotify))).status).toBe(503);
 		env.secret = SECRET;
-		expect((await handle(contractRequest(rootNotify))).status).toBe(200);
+		expect((await handle(contractRequest(rootNotify))).status).toBe(202);
 	});
 });
 
 describe('WordPress', () => {
-	test('fails: 502 wordpress with its message, and nothing is written or used', async () => {
+	test('fails: reported as wordpress with its message, logged, and nothing is written or used', async () => {
 		const failure = new WordPressError(
 			'http',
 			'WordPress answered 503 (wpdoctor_rules_unavailable) to the rules request.',
 			{ status: 503 },
 		);
 		const { handle, storage, store } = setup({ fetched: () => Promise.reject(failure) });
-		const { status, body } = await handle(contractRequest(rootNotify));
-		expect(status).toBe(502);
-		expect(body).toEqual({
-			error: 'wordpress',
-			message:
-				"The rules couldn't be pulled from WordPress: WordPress answered 503 (wpdoctor_rules_unavailable) to the rules request.",
-		});
+		const { status, report } = await handle(contractRequest(rootNotify));
+		expect(status).toBe(202);
+		const message =
+			"The rules couldn't be pulled from WordPress: WordPress answered 503 (wpdoctor_rules_unavailable) to the rules request.";
+		expect(report).toEqual({ id: notify.id, error: 'wordpress', message });
+		expect(warnings).toEqual([message]);
 		expect(storage.state.writes).toEqual([]);
 		expect(store.version).toBeNull();
 	});
 
-	test('answers 304 to a request in full: 502 wordpress', async () => {
+	test('answers 304 to a request in full: reported as wordpress', async () => {
 		const { handle, storage } = setup({ fetched: () => Promise.resolve({ modified: false }) });
-		const { status, body } = await handle(contractRequest(rootNotify));
-		expect(status).toBe(502);
-		expect(body).toMatchObject({ error: 'wordpress' });
+		const { status, report } = await handle(contractRequest(rootNotify));
+		expect(status).toBe(202);
+		expect(report).toMatchObject({ id: notify.id, error: 'wordpress' });
 		expect(storage.state.writes).toEqual([]);
+	});
+
+	test('no usable address: 502, as the contract answers, with nothing pulled or reported', async () => {
+		const message = (contractAnswer('wordpress').body as { message: string }).message;
+		const setUp = setup({ wordpressProblem: () => message });
+		const handled = await setUp.handle(contractRequest(rootNotify));
+		expect({ status: handled.status, body: handled.body }).toEqual(contractAnswer('wordpress'));
+		expect(setUp.fetches).toBe(0);
+		expect(setUp.reports).toEqual([]);
+	});
+
+	test('the address is checked only after the signature and the body', async () => {
+		let asked = 0;
+		const setUp = setup({
+			wordpressProblem: () => {
+				asked += 1;
+				return null;
+			},
+		});
+		await setUp.handle(new Request(rootNotify.url, { method: 'POST', body: NOTIFY_BODY }));
+		await setUp.handle(await signedRequest(rootNotify.url, { body: '{}' }));
+		expect(asked).toBe(0);
+		await setUp.handle(contractRequest(rootNotify));
+		expect(asked).toBe(1);
 	});
 
 	test('is asked only after the signature passes', async () => {
 		const setUp = setup();
-		await setUp.handle(new Request(rootNotify.url, { method: 'POST', body: notify.body }));
+		await setUp.handle(new Request(rootNotify.url, { method: 'POST', body: NOTIFY_BODY }));
 		expect(setUp.fetches).toBe(0);
 	});
 });
 
+describe('the report', () => {
+	test('that WordPress refuses as stale is dropped quietly', async () => {
+		const { handle } = setup({
+			report: () =>
+				Promise.reject(
+					new WordPressError('http', 'WordPress answered 409 wpdoctor_report_stale.', {
+						status: 409,
+						code: 'wpdoctor_report_stale',
+					}),
+				),
+		});
+		expect((await handle(contractRequest(rootNotify))).status).toBe(202);
+		expect(warnings).toEqual([expect.stringMatching(/^1 Redirection rule never fires/)]);
+	});
+
+	test('that fails otherwise is logged', async () => {
+		const { handle, store } = setup({
+			trailingSlash: 'ignore',
+			report: () => Promise.reject(new WordPressError('timeout', "WordPress didn't answer within 6 s. (tried twice)")),
+		});
+		expect((await handle(contractRequest(rootNotify))).status).toBe(202);
+		expect(warnings).toEqual([
+			"The result of the sync couldn't be reported to WordPress, which notifies this site again when no report comes: WordPress didn't answer within 6 s. (tried twice)",
+		]);
+		expect(store.version).toBe(payload.version);
+	});
+
+	test('a failed sync is reported and logged even when the report fails too', async () => {
+		const { handle } = setup({
+			fetched: () => Promise.reject(new Error('refused')),
+			report: () => Promise.reject(new Error('refused again')),
+		});
+		await handle(contractRequest(rootNotify));
+		expect(warnings).toEqual([
+			"The rules couldn't be pulled from WordPress: refused",
+			"The result of the sync couldn't be reported to WordPress, which notifies this site again when no report comes: refused again",
+		]);
+	});
+});
+
 describe('storage', () => {
-	test('can’t be made: 502 storage, before WordPress is asked', async () => {
+	test('can’t be made: reported as storage, before WordPress is asked', async () => {
 		const setUp = setup({ storage: () => Promise.reject(new Error('REDIS_URL is not set')) });
-		const { status, body } = await setUp.handle(contractRequest(rootNotify));
-		expect(status).toBe(502);
-		expect(body).toEqual({ error: 'storage', message: "The store couldn't be read: REDIS_URL is not set" });
+		const { status, report } = await setUp.handle(contractRequest(rootNotify));
+		expect(status).toBe(202);
+		expect(report).toEqual({
+			id: notify.id,
+			error: 'storage',
+			message: "The store couldn't be read: REDIS_URL is not set",
+		});
 		expect(setUp.fetches).toBe(0);
 	});
 
-	test('can’t be read: 502 storage', async () => {
+	test('can’t be read: reported as storage', async () => {
 		const setUp = setup();
 		setUp.storage.state.failing.add('get');
-		const { status, body } = await setUp.handle(contractRequest(rootNotify));
-		expect(status).toBe(502);
-		expect(body).toEqual({ error: 'storage', message: "The store couldn't be read: connection refused" });
+		const { report } = await setUp.handle(contractRequest(rootNotify));
+		expect(report).toEqual({
+			id: notify.id,
+			error: 'storage',
+			message: "The store couldn't be read: connection refused",
+		});
 		expect(setUp.fetches).toBe(0);
 	});
 
-	test('can’t be written: 502 storage, and the rules aren’t used', async () => {
+	test('can’t be written: reported as storage, and the rules aren’t used', async () => {
 		const { handle, storage, store } = setup();
 		storage.state.failing.add('set');
-		const { status, body } = await handle(contractRequest(rootNotify));
-		expect(status).toBe(502);
-		expect(body).toEqual({
+		const { report } = await handle(contractRequest(rootNotify));
+		expect(report).toEqual({
+			id: notify.id,
 			error: 'storage',
 			message: 'The rules could not be written to storage (fake): connection refused',
 		});
 		expect(store.version).toBeNull();
 	});
 
-	test('hangs: 502 storage after 5 seconds', async () => {
+	test('hangs: reported as storage after 5 seconds', async () => {
 		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 		const { handle, storage } = setup();
 		storage.state.hanging = true;
@@ -437,15 +597,16 @@ describe('storage', () => {
 			await new Promise((resolve) => setImmediate(resolve));
 		}
 		await vi.advanceTimersByTimeAsync(STORAGE_TIMEOUT * 1000);
-		const { status, body } = await answered;
-		expect(status).toBe(502);
-		expect(body).toEqual({
+		const { status, report } = await answered;
+		expect(status).toBe(202);
+		expect(report).toEqual({
+			id: notify.id,
 			error: 'storage',
 			message: "The store couldn't be read: Reading the version took longer than 5 seconds",
 		});
 	});
 
-	test('takes more than 5 seconds to make: 502 storage', async () => {
+	test('takes more than 5 seconds to make: reported as storage', async () => {
 		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 		const seen = { making: false };
 		const { handle } = setup({
@@ -459,7 +620,8 @@ describe('storage', () => {
 			await new Promise((resolve) => setImmediate(resolve));
 		}
 		await vi.advanceTimersByTimeAsync(STORAGE_TIMEOUT * 1000);
-		expect((await answered).body).toEqual({
+		expect((await answered).report).toEqual({
+			id: notify.id,
 			error: 'storage',
 			message: "The store couldn't be read: Making the store took longer than 5 seconds",
 		});
@@ -479,13 +641,13 @@ describe('storage', () => {
 		behind.store.use(older);
 		await behind.storage.inner.set(rulesKey(payload.version), JSON.stringify(payload));
 		await behind.storage.inner.set(VERSION_KEY, payload.version);
-		expect((await behind.handle(contractRequest(rootNotify))).body).toMatchObject({ changed: false });
+		expect((await behind.handle(contractRequest(rootNotify))).report).toMatchObject({ changed: false });
 		expect(behind.store.version).toBe(payload.version);
 
 		// This instance holds WordPress's version, but the store doesn't.
 		const empty = setup();
 		empty.store.use(payload);
-		expect((await empty.handle(contractRequest(rootNotify))).body).toMatchObject({ changed: true });
+		expect((await empty.handle(contractRequest(rootNotify))).report).toMatchObject({ changed: true });
 		expect(await empty.storage.inner.get(VERSION_KEY)).toBe(payload.version);
 	});
 });
@@ -510,23 +672,23 @@ describe('the rules', () => {
 			rule(5, '/fine', '/x'),
 		];
 		const { handle } = setup({ fetched: async () => ({ modified: true, payload: await payloadOf(rules) }) });
-		const { body } = await handle(contractRequest(rootNotify));
-		expect(body).toMatchObject({ count: 4, uncompilable: [3, 9] });
+		const { report } = await handle(contractRequest(rootNotify));
+		expect(report).toMatchObject({ count: 4, uncompilable: [3, 9] });
 	});
 });
 
 describe('trailingSlash', () => {
 	test('by default Astro’s own, ignore: no rule is unreachable, and nothing is logged', async () => {
 		const { handle } = setup({ trailingSlash: undefined });
-		const { body } = await handle(contractRequest(rootNotify));
-		expect(body).toMatchObject({ trailingSlash: { setting: 'ignore', unreachable: [] } });
+		const { report } = await handle(contractRequest(rootNotify));
+		expect(report).toMatchObject({ trailingSlash: { setting: 'ignore', unreachable: [] } });
 		expect(warnings).toEqual([]);
 	});
 
-	test('the rules it keeps from firing are answered and logged, with how to fix them', async () => {
+	test('the rules it keeps from firing are reported and logged, with how to fix them', async () => {
 		const { handle } = setup();
-		const { body } = await handle(contractRequest(rootNotify));
-		expect(body).toMatchObject({ trailingSlash: { setting: 'always', unreachable: [2] } });
+		const { report } = await handle(contractRequest(rootNotify));
+		expect(report).toMatchObject({ trailingSlash: { setting: 'always', unreachable: [2] } });
 		expect(warnings).toEqual([
 			"1 Redirection rule never fires on this site: with trailingSlash: 'always', Astro redirects every path it matches to the same path with a trailing slash before the middleware runs, and it doesn't match that one. Rule: 2 (/Blog/Post). Switch on \"Ignore trailing slashes\" in each rule, or write its source with a trailing slash. For a regex rule, end the pattern with /?$.",
 		]);
@@ -542,8 +704,8 @@ describe('trailingSlash', () => {
 			trailingSlash: 'never',
 			fetched: async () => ({ modified: true, payload: await payloadOf(rules) }),
 		});
-		const { body } = await handle(contractRequest(rootNotify));
-		expect(body).toMatchObject({
+		const { report } = await handle(contractRequest(rootNotify));
+		expect(report).toMatchObject({
 			trailingSlash: { setting: 'never', unreachable: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 21] },
 		});
 		expect(warnings).toHaveLength(1);
@@ -554,7 +716,7 @@ describe('trailingSlash', () => {
 });
 
 describe('old versions', () => {
-	test('are deleted after the answer, keeping the one in use', async () => {
+	test('are deleted after the sync, keeping the one in use', async () => {
 		const { handle, storage } = setup();
 		const old = await payloadOf([rule(1, '/a', '/b')], '2026-12-30T00:00:00Z');
 		await storage.inner.set(rulesKey(old.version), JSON.stringify(old));
@@ -584,24 +746,25 @@ describe('old versions', () => {
 			secret: () => SECRET,
 			storage: () => Promise.resolve(racing),
 			fetchRules: () => Promise.resolve({ modified: true, payload }),
+			report: () => Promise.resolve(),
 			store: createRedirectStore({
 				storage: () => Promise.resolve(racing),
 				fetchRules: () => Promise.reject(new Error()),
 			}),
 			now: () => NOW,
 		});
-		expect((await handler(contractRequest(rootNotify), background)).status).toBe(200);
-		await Promise.all(pending);
+		expect((await handler(contractRequest(rootNotify), background)).status).toBe(202);
+		await settled();
 		expect((await inner.list('redirect-sync:rules:')).sort()).toEqual(
 			[rulesKey(payload.version), rulesKey(newer.version)].sort(),
 		);
 	});
 
-	test('a cleanup that fails is only a warning: the answer is still 200', async () => {
+	test('a cleanup that fails is only a warning: the sync is still reported as synced', async () => {
 		const { handle, storage } = setup({ trailingSlash: 'ignore' });
 		storage.state.failing.add('list');
-		const { status } = await handle(contractRequest(rootNotify));
-		expect(status).toBe(200);
+		const { report } = await handle(contractRequest(rootNotify));
+		expect(report).toMatchObject({ changed: true });
 		expect(warnings).toEqual([
 			"Old versions of the rules couldn't be deleted from the store (fake): connection refused",
 		]);
@@ -616,6 +779,7 @@ describe('old versions', () => {
 			secret: () => SECRET,
 			storage: () => Promise.resolve(storage.storage),
 			fetchRules: () => Promise.resolve({ modified: true, payload }),
+			report: () => Promise.resolve(),
 			store: createRedirectStore({
 				storage: () => Promise.resolve(storage.storage),
 				fetchRules: () => Promise.reject(new Error()),
@@ -623,7 +787,7 @@ describe('old versions', () => {
 			now: () => NOW,
 		});
 		await handler(contractRequest(rootNotify), background);
-		await Promise.all(pending);
+		await settled();
 		expect(warn).toHaveBeenCalledWith(
 			"[redirect-sync] Old versions of the rules couldn't be deleted from the store (fake): connection refused",
 		);
@@ -638,12 +802,13 @@ test('the time defaults to the clock', async () => {
 		secret: () => SECRET,
 		storage: () => Promise.resolve(storage.storage),
 		fetchRules: () => Promise.resolve({ modified: true, payload }),
+		report: () => Promise.resolve(),
 		store: createRedirectStore({
 			storage: () => Promise.resolve(storage.storage),
 			fetchRules: () => Promise.reject(new Error()),
 		}),
 	});
-	expect((await handler(contractRequest(rootNotify), background)).status).toBe(200);
+	expect((await handler(contractRequest(rootNotify), background)).status).toBe(202);
 	vi.setSystemTime(NOW + 301_000);
 	expect((await handler(contractRequest(rootNotify), background)).status).toBe(401);
 });
@@ -656,7 +821,7 @@ test('a signed header name is matched without regard to case', async () => {
 			[TIMESTAMP_HEADER.toLowerCase()]: rootNotify.headers[TIMESTAMP_HEADER as keyof typeof rootNotify.headers],
 			[SIGNATURE_HEADER.toUpperCase()]: rootNotify.headers[SIGNATURE_HEADER as keyof typeof rootNotify.headers],
 		},
-		body: notify.body,
+		body: NOTIFY_BODY,
 	});
-	expect((await handle(request)).status).toBe(200);
+	expect((await handle(request)).status).toBe(202);
 });

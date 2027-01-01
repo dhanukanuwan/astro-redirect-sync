@@ -138,7 +138,7 @@ head -1 "$TMP/redirect.txt" | grep -q ' 301' && grep -qi '^location: /new-page/$
 }
 printf '  301  %sold-page/  Location: /new-page/, X-Redirect-By: smoke\n' "$url"
 sync_status=$(curl -s -o "$TMP/sync.json" -w '%{http_code}' -X POST -H 'content-type: application/json' \
-	-d '{"event":"redirects.changed"}' "${url}_wpdoctor/redirect-sync")
+	-d '{"event":"redirects.changed","id":"0123456789abcdef0123456789abcdef"}' "${url}_wpdoctor/redirect-sync")
 [ "$sync_status" = 503 ] && grep -q '"error":"no-secret"' "$TMP/sync.json" || {
 	cat "$TMP/sync.json" >&2
 	fail "the sync route answered $sync_status, not 503 no-secret"

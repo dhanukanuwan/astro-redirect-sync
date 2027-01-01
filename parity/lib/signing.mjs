@@ -94,7 +94,7 @@ const RULES = { method: 'GET', path: '/wp-json/wpdoctor/v1/redirects', body: '' 
 
 /** Requests to sign, each with what it shows. */
 const SIGN_CASES = [
-	{ name: 'notify from WordPress to the frontend', timestamp: String(NOW), ...NOTIFY },
+	{ name: 'a POST with a JSON body', timestamp: String(NOW), ...NOTIFY },
 	{ name: 'rules read from the frontend, no body', timestamp: String(NOW), ...RULES },
 	{
 		name: 'rules read on a site with plain permalinks: the query string is signed',

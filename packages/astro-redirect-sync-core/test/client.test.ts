@@ -21,6 +21,7 @@ interface Sent {
 	url: URL;
 	method: string;
 	headers: Headers;
+	body: string | undefined;
 	redirect: RequestRedirect | undefined;
 	signal: AbortSignal;
 }
@@ -34,6 +35,7 @@ function fakeFetch(answer: (sent: Sent, index: number) => Response | Promise<Res
 			url: new URL(input instanceof Request ? input.url : input),
 			method: init?.method ?? 'GET',
 			headers: new Headers(init?.headers),
+			body: typeof init?.body === 'string' ? init.body : undefined,
 			redirect: init?.redirect,
 			signal: init?.signal ?? new AbortController().signal,
 		};
@@ -553,6 +555,124 @@ describe('answers that are not payloads', () => {
 		expect(error.message).toBe(
 			"WordPress's answer from https://cms.example.com/wp-json/wpdoctor/v1/redirects isn't a WPDoctor payload: it has no schema.",
 		);
+	});
+});
+
+describe('a POST', () => {
+	const REPORT = 'wpdoctor/v1/redirects/report';
+	const BODY = { id: '0'.repeat(32), error: 'storage', message: 'The store refused the rules.' };
+
+	test('sends the body as JSON, signed over the body, and gives the answer', async () => {
+		const { fetch, sent } = fakeFetch(() => json({ recorded: true }));
+		const result = await client(fetch).post(REPORT, BODY);
+		expect(result).toEqual({ status: 200, data: { recorded: true } });
+		expect(sent).toHaveLength(1);
+		const request = sent[0];
+		expect(request?.url.href).toBe('https://cms.example.com/wp-json/wpdoctor/v1/redirects/report');
+		expect(request?.method).toBe('POST');
+		expect(request?.redirect).toBe('manual');
+		expect(request?.body).toBe(JSON.stringify(BODY));
+		expect(request?.headers.get('Content-Type')).toBe('application/json');
+		expect(request?.headers.get('Accept')).toBe('application/json');
+		expect(
+			await verify(
+				SECRET,
+				{
+					method: 'POST',
+					path: '/wp-json/wpdoctor/v1/redirects/report',
+					body: JSON.stringify(BODY),
+					timestamp: request?.headers.get(TIMESTAMP_HEADER) ?? null,
+					signature: request?.headers.get(SIGNATURE_HEADER) ?? null,
+				},
+				NOW,
+			),
+		).toBe('valid');
+	});
+
+	test('signs the query of a rest_route root too', async () => {
+		const { fetch, sent } = fakeFetch(() => json({ recorded: true }));
+		await client(fetch, { url: 'https://example.com', restUrl: 'https://example.com/?rest_route=/' }).post(
+			REPORT,
+			BODY,
+		);
+		const request = sent[0];
+		expect(request?.url.href).toBe('https://example.com/?rest_route=/wpdoctor/v1/redirects/report');
+		expect(
+			await verify(
+				SECRET,
+				{
+					method: 'POST',
+					path: '/?rest_route=/wpdoctor/v1/redirects/report',
+					body: JSON.stringify(BODY),
+					timestamp: request?.headers.get(TIMESTAMP_HEADER) ?? null,
+					signature: request?.headers.get(SIGNATURE_HEADER) ?? null,
+				},
+				NOW,
+			),
+		).toBe('valid');
+	});
+
+	test('any 2xx is an answer', async () => {
+		const { fetch } = fakeFetch(() => json({ recorded: true }, 201));
+		expect(await client(fetch).post(REPORT, BODY)).toEqual({ status: 201, data: { recorded: true } });
+	});
+
+	test("a refusal is an error with WordPress's code, and isn't tried again", async () => {
+		const { fetch, sent } = fakeFetch(() =>
+			json({ code: 'wpdoctor_report_stale', message: 'A newer notify was sent.', data: { status: 409 } }, 409),
+		);
+		const error = await failure(client(fetch).post(REPORT, BODY));
+		expect(error.kind).toBe('http');
+		expect(error.status).toBe(409);
+		expect(error.code).toBe('wpdoctor_report_stale');
+		expect(error.message).toBe('WordPress answered 409 wpdoctor_report_stale: A newer notify was sent.');
+		expect(sent).toHaveLength(1);
+	});
+
+	test('a refused signature says why', async () => {
+		const { fetch } = fakeFetch(() =>
+			json(
+				{ code: 'wpdoctor_signature_invalid', message: 'No.', data: { status: 401, signature: 'bad-signature' } },
+				401,
+			),
+		);
+		const error = await failure(client(fetch).post(REPORT, BODY));
+		expect(error.kind).toBe('unauthorized');
+		expect(error.signature).toBe('bad-signature');
+	});
+
+	test('a 5xx is tried again, signed again', async () => {
+		vi.useRealTimers();
+		const { fetch, sent } = fakeFetch((_sent, index) => (index === 0 ? json({}, 503) : json({ recorded: true })));
+		const result = await client(fetch, { retryDelay: 0 }).post(REPORT, BODY);
+		expect(result.data).toEqual({ recorded: true });
+		expect(sent).toHaveLength(2);
+		expect(sent[1]?.body).toBe(JSON.stringify(BODY));
+		expect(sent[1]?.headers.get(SIGNATURE_HEADER)).toMatch(/^sha256=[0-9a-f]{64}$/);
+	});
+
+	test("an answer that isn't JSON is invalid", async () => {
+		const { fetch } = fakeFetch(
+			() => new Response('<html>', { status: 200, headers: { 'Content-Type': 'text/html' } }),
+		);
+		const error = await failure(client(fetch).post(REPORT, BODY));
+		expect(error.kind).toBe('invalid-response');
+	});
+
+	test('a redirect is not followed', async () => {
+		const { fetch } = fakeFetch(
+			() => new Response(null, { status: 301, headers: { Location: 'https://www.example.com/' } }),
+		);
+		const error = await failure(client(fetch).post(REPORT, BODY));
+		expect(error.kind).toBe('redirect');
+		expect(error.location).toBe('https://www.example.com/');
+	});
+
+	test('with an Application Password, it sends Basic auth and no signature', async () => {
+		const { fetch, sent } = fakeFetch(() => json({ recorded: true }));
+		await client(fetch, { auth: { username: 'editor', applicationPassword: 'abcd efgh' } }).post(REPORT, BODY);
+		expect(sent[0]?.headers.get('Authorization')).toMatch(/^Basic /);
+		expect(sent[0]?.headers.has(SIGNATURE_HEADER)).toBe(false);
 	});
 });
 

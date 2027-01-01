@@ -44,18 +44,30 @@ const SETTINGS: RuntimeSettings = {
 	trailingSlash: 'ignore',
 };
 
-/** A WordPress that answers the rules endpoint with `current`, and records each request. */
+/**
+ * A WordPress that answers the rules endpoint with `current`, takes every report, and records each
+ * request.
+ */
 function fakeWordPress() {
 	const state = {
 		current: payload,
-		requests: [] as { url: string; headers: Headers }[],
+		requests: [] as { url: string; method: string; headers: Headers; body: string | undefined }[],
+		reports: [] as unknown[],
 		down: false,
 	};
 	const fetch = vi.fn((input: string | URL | Request, init?: RequestInit) => {
 		const headers = new Headers(init?.headers);
-		state.requests.push({ url: input instanceof Request ? input.url : input.toString(), headers });
+		const method = init?.method ?? 'GET';
+		const body = typeof init?.body === 'string' ? init.body : undefined;
+		state.requests.push({ url: input instanceof Request ? input.url : input.toString(), method, headers, body });
 		if (state.down) {
 			return Promise.resolve(new Response('{}', { status: 500 }));
+		}
+		if (method === 'POST') {
+			state.reports.push(JSON.parse(body ?? 'null'));
+			return Promise.resolve(
+				new Response('{"recorded":true}', { status: 200, headers: { 'content-type': 'application/json' } }),
+			);
 		}
 		if (headers.get('if-none-match') === `"${state.current.version}"`) {
 			return Promise.resolve(new Response(null, { status: 304 }));
@@ -241,8 +253,9 @@ describe('the rules', () => {
 		await settle();
 		expect(attempts.count).toBe(1);
 
-		expect((await runtime.sync(notifyRequest(), locals)).status).toBe(200);
-		expect((await runtime.sync(notifyRequest(), locals)).status).toBe(200);
+		expect((await runtime.sync(notifyRequest(), locals)).status).toBe(202);
+		await settle();
+		expect((await runtime.sync(notifyRequest(), locals)).status).toBe(202);
 		await settle();
 		expect(attempts.count).toBe(2);
 	});
@@ -287,16 +300,17 @@ describe('the WordPress address', () => {
 		['not set', undefined],
 		['empty', ''],
 	])(
-		'neither the option nor WPDOCTOR_WORDPRESS_URL (%s): 502, and the warning says what to set',
+		'neither the option nor WPDOCTOR_WORDPRESS_URL (%s): 502 at once, as the contract answers, and the warning says what to set',
 		async (_name, url) => {
 			const { runtime, wordpress } = setup({ settings: { wordpressUrl: undefined }, wordpressUrl: () => url });
 			const answer = await runtime.sync(notifyRequest(), locals);
-			expect(answer.status).toBe(502);
-			expect(await answer.json()).toEqual({
-				error: 'wordpress',
-				message:
-					"The rules couldn't be pulled from WordPress: This site has no WordPress address to pull the rules from: set the server environment variable WPDOCTOR_WORDPRESS_URL, or the integration's wordpressUrl option.",
-			});
+			const expected = found(
+				notify.answers.find((entry) => entry.name === 'wordpress'),
+				'answer named wordpress',
+			);
+			expect(answer.status).toBe(expected.status);
+			expect(await answer.json()).toEqual(expected.body);
+			expect(pending).toEqual([]);
 			expect(await runtime.redirectFor('/old-page')).toBeNull();
 			expect(warnings).toEqual([expect.stringContaining('set the server environment variable WPDOCTOR_WORDPRESS_URL')]);
 			expect(wordpress.fetch).not.toHaveBeenCalled();
@@ -313,7 +327,7 @@ describe('the WordPress address', () => {
 		expect(answer.status).toBe(502);
 		const { message } = (await answer.json()) as { message: string };
 		expect(message).toBe(
-			"The rules couldn't be pulled from WordPress: This site's WPDOCTOR_WORDPRESS_URL isn't the address of a WordPress site: it starts with https:// or http://, without a user name or password.",
+			"This site's WPDOCTOR_WORDPRESS_URL isn't the address of a WordPress site: it starts with https:// or http://, without a user name or password.",
 		);
 		expect(message).not.toContain(url);
 		expect(wordpress.fetch).not.toHaveBeenCalled();
@@ -417,11 +431,43 @@ describe('the sync route and the middleware share the rules', () => {
 			generatedAt: '2027-01-01T00:02:00Z',
 			version: await rulesVersion(rules),
 		};
-		const waitUntil = vi.fn();
-		const answer = await runtime.sync(notifyRequest(), { cfContext: { waitUntil } });
-		expect(answer.status).toBe(200);
-		expect(waitUntil).toHaveBeenCalledTimes(1);
+		const answer = await runtime.sync(notifyRequest(), locals);
+		expect(answer.status).toBe(202);
+		expect(pending).toHaveLength(1);
+		await settle();
 		expect((await call('https://www.example.com/old-page')).headers.get('location')).toBe('/newest');
+		expect(wordpress.state.reports).toEqual([expect.objectContaining({ id: notify.id, changed: true, count: 1 })]);
+	});
+
+	test('the report goes to WordPress, signed, with the notify’s ID and the result', async () => {
+		const { runtime, wordpress } = setup();
+		expect((await runtime.sync(notifyRequest(), locals)).status).toBe(202);
+		await settle();
+		const posted = wordpress.state.requests.filter((request) => request.method === 'POST');
+		expect(posted).toHaveLength(1);
+		const [report] = posted;
+		expect(report?.url).toBe('https://cms.example.com/wp-json/wpdoctor/v1/redirects/report');
+		expect(JSON.parse(report?.body ?? 'null')).toEqual({
+			id: notify.id,
+			version: payload.version,
+			count: payload.rules.length,
+			changed: true,
+			uncompilable: [13],
+			trailingSlash: { setting: 'ignore', unreachable: [] },
+		});
+		const verification = await verify(
+			SECRET,
+			{
+				method: 'POST',
+				path: '/wp-json/wpdoctor/v1/redirects/report',
+				body: report?.body ?? '',
+				timestamp: report?.headers.get(TIMESTAMP_HEADER) ?? null,
+				signature: report?.headers.get(SIGNATURE_HEADER) ?? null,
+			},
+			// Signed by the clock, not the test's time.
+			Number(report?.headers.get(TIMESTAMP_HEADER)),
+		);
+		expect(verification).toBe('valid');
 	});
 
 	test('the middleware uses the settings’ exclusions and X-Redirect-By', async () => {
