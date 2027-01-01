@@ -13,9 +13,11 @@ import {
 	type Storage,
 	type Verification,
 } from '@wpdoctor/astro-wp-core';
+import type { RedirectRule } from '../matcher/types.js';
 import type { FetchedRules } from '../wordpress.js';
 import type { Background } from './background.js';
 import { RULES_PREFIX, STORAGE_TIMEOUT, VERSION_KEY, message, rulesKey, within, type RedirectStore } from './store.js';
+import { unreachableRules, type TrailingSlash } from './trailing-slash.js';
 
 /** Where the sync route answers, under the site's `base`, unless `syncPath` says otherwise. */
 export const DEFAULT_SYNC_PATH = '/_wpdoctor/redirect-sync';
@@ -32,6 +34,8 @@ export interface SyncOptions {
 	fetchRules: () => Promise<FetchedRules>;
 	/** The rules this server instance matches against: told about the rules it pulled. */
 	store: RedirectStore;
+	/** The site's `trailingSlash` setting. Default: `'ignore'`, Astro's own default. */
+	trailingSlash?: TrailingSlash | undefined;
 	/** Told what went wrong in work the answer doesn't wait for. Default: `console.warn`. */
 	warn?: ((message: string) => void) | undefined;
 	/** The time in milliseconds. For tests. */
@@ -47,6 +51,8 @@ export interface SyncResult {
 	count: number;
 	changed: boolean;
 	uncompilable: number[];
+	/** The site's `trailingSlash` setting, and the rules it keeps from ever firing. */
+	trailingSlash: { setting: TrailingSlash; unreachable: number[] };
 }
 
 type Failure = Exclude<Verification, 'valid'>;
@@ -77,6 +83,43 @@ function secretProblem(secret: string): string | null {
 	return null;
 }
 
+/** The most rules a log message names; the plugin's status panel lists them all. */
+const NAMED_RULES = 10;
+
+/** Where Astro sends the paths of such rules, and how to fix them, by setting. */
+const UNREACHABLE_TEXT: Record<TrailingSlash, { to: string; fix: string }> = {
+	always: {
+		to: 'with a trailing slash',
+		fix: 'Switch on "Ignore trailing slashes" in each rule, or write its source with a trailing slash. For a regex rule, end the pattern with /?$.',
+	},
+	never: {
+		to: 'without its trailing slash',
+		fix: 'Switch on "Ignore trailing slashes" in each rule, or write its source without a trailing slash. For a regex rule, end the pattern with /?$ rather than /$.',
+	},
+	ignore: {
+		to: 'with one slash at the end',
+		fix: 'Write the source of each rule with one slash at the end at most.',
+	},
+};
+
+/** What the log says about rules that `trailingSlash` keeps from firing. */
+export function unreachableMessage(
+	rules: readonly RedirectRule[],
+	unreachable: readonly number[],
+	trailingSlash: TrailingSlash,
+): string {
+	const sources = new Map(rules.map((rule) => [rule.id, rule.source]));
+	const named = unreachable
+		.slice(0, NAMED_RULES)
+		.map((id) => `${String(id)} (${sources.get(id) ?? '?'})`)
+		.join(', ');
+	const more = unreachable.length > NAMED_RULES ? ` and ${String(unreachable.length - NAMED_RULES)} more` : '';
+	const one = unreachable.length === 1;
+	const count = one ? '1 Redirection rule never fires' : `${String(unreachable.length)} Redirection rules never fire`;
+	const { to, fix } = UNREACHABLE_TEXT[trailingSlash];
+	return `${count} on this site: with trailingSlash: '${trailingSlash}', Astro redirects every path ${one ? 'it matches' : 'they match'} to the same path ${to} before the middleware runs, and ${one ? "it doesn't" : "they don't"} match that one. ${one ? 'Rule' : 'Rules'}: ${named}${more}. ${fix}`;
+}
+
 /** IDs in ascending order, each once, as the contract asks. */
 function ascending(ids: readonly number[]): number[] {
 	return [...new Set(ids)].sort((a, b) => a - b);
@@ -92,7 +135,9 @@ function ascending(ids: readonly number[]): number[] {
  *   within those 5 minutes is answered again; that is harmless, since a sync only pulls.
  * - 502 `storage` when the store can't be read, or the rules can't be written.
  * - 502 `wordpress` when WordPress can't give the rules.
- * - 200 `{ version, count, changed, uncompilable }` once the rules are stored and in use.
+ * - 200 `{ version, count, changed, uncompilable, trailingSlash }` once the rules are stored and in
+ *   use. `trailingSlash.unreachable` lists the rules that never fire because Astro redirects every
+ *   path they match itself (see trailing-slash.ts); they are also logged.
  *
  * Any other method gets 405. The body isn't read for anything but the signature.
  */
@@ -103,6 +148,7 @@ export function createSyncHandler(options: SyncOptions): SyncHandler {
 			console.warn(`[redirect-sync] ${text}`);
 		});
 	const now = options.now ?? (() => Date.now());
+	const trailingSlash = options.trailingSlash ?? 'ignore';
 
 	/** Deletes every version's payload but the one in use. */
 	async function cleanUp(store: Storage, version: string): Promise<void> {
@@ -192,11 +238,16 @@ export function createSyncHandler(options: SyncOptions): SyncHandler {
 
 		const index = options.store.use(payload);
 		background(cleanUp(store, payload.version));
+		const unreachable = unreachableRules(payload.rules, trailingSlash);
+		if (unreachable.length > 0) {
+			warn(unreachableMessage(payload.rules, unreachable, trailingSlash));
+		}
 		const result: SyncResult = {
 			version: payload.version,
 			count: payload.rules.length,
 			changed,
 			uncompilable: ascending(index.uncompilable),
+			trailingSlash: { setting: trailingSlash, unreachable },
 		};
 		return answer(200, result);
 	};

@@ -212,6 +212,7 @@ describe('server output', () => {
 			count: RULES.length,
 			changed: false,
 			uncompilable: [8],
+			trailingSlash: { setting: 'ignore', unreachable: [] },
 		});
 
 		const rules = [rule(1, '/old-page', '/newer-page'), ...RULES.slice(1)];
@@ -293,6 +294,39 @@ describe('a base, trailingSlash: always, and a sync path of its own', () => {
 		const response = await get(`${site}/shop/hat/`);
 		expect(response.status).toBe(301);
 		expect(response.headers.get('location')).toBe('/store/hat/');
+	});
+
+	test('a rule Astro’s own redirect keeps from firing is answered as unreachable, as it behaves', async () => {
+		const sync = `${site}/shop/hooks/redirect-sync.json`;
+		const rules = [
+			rule(10, '/shop/strict', '/elsewhere'),
+			{ ...rule(11, '/shop/loose', '/elsewhere'), ignoreTrailing: true },
+			// Redirection's lookup key has no trailing slash.
+			{ ...rule(12, '/shop/slashed/', '/elsewhere'), key: '/shop/slashed' },
+			rule(13, '^/shop/dated/(\\d+)$', '/elsewhere', true),
+		];
+		const previous = wordpress.current;
+		wordpress.current = await payloadOf(rules, '2027-01-01T00:10:00Z');
+		try {
+			const answer = await notify(sync);
+			expect(await answer.json()).toMatchObject({ trailingSlash: { setting: 'always', unreachable: [10, 13] } });
+
+			// Astro adds the slash first, and the strict rules don't match the path it redirects to.
+			for (const path of ['/shop/strict', '/shop/dated/2026']) {
+				const first = await get(`${site}${path}`);
+				expect(first.status).toBe(301);
+				expect(first.headers.get('location')).toBe(`${path}/`);
+				expect(first.headers.get('x-redirect-by')).toBeNull();
+				expect((await get(`${site}${path}/`)).status).toBe(404);
+			}
+			// The rules that are reachable fire: one after Astro's redirect, one at once.
+			expect((await get(`${site}/shop/loose`)).headers.get('location')).toBe('/shop/loose/');
+			expect((await get(`${site}/shop/loose/`)).headers.get('location')).toBe('/elsewhere');
+			expect((await get(`${site}/shop/slashed/`)).headers.get('location')).toBe('/elsewhere');
+		} finally {
+			wordpress.current = previous;
+			await notify(sync);
+		}
 	});
 });
 

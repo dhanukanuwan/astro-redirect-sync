@@ -174,6 +174,8 @@ function setup(overrides: Partial<SyncOptions> & { fetched?: () => Promise<Fetch
 		store: result.store,
 		warn: (text) => warnings.push(text),
 		now: () => NOW,
+		// The contract's answers are for a frontend with trailingSlash: 'always'.
+		trailingSlash: 'always',
 		...rest,
 	});
 	return result;
@@ -513,6 +515,44 @@ describe('the rules', () => {
 	});
 });
 
+describe('trailingSlash', () => {
+	test('by default Astro’s own, ignore: no rule is unreachable, and nothing is logged', async () => {
+		const { handle } = setup({ trailingSlash: undefined });
+		const { body } = await handle(contractRequest(rootNotify));
+		expect(body).toMatchObject({ trailingSlash: { setting: 'ignore', unreachable: [] } });
+		expect(warnings).toEqual([]);
+	});
+
+	test('the rules it keeps from firing are answered and logged, with how to fix them', async () => {
+		const { handle } = setup();
+		const { body } = await handle(contractRequest(rootNotify));
+		expect(body).toMatchObject({ trailingSlash: { setting: 'always', unreachable: [2] } });
+		expect(warnings).toEqual([
+			"1 Redirection rule never fires on this site: with trailingSlash: 'always', Astro redirects every path it matches to the same path with a trailing slash before the middleware runs, and it doesn't match that one. Rule: 2 (/Blog/Post). Switch on \"Ignore trailing slashes\" in each rule, or write its source with a trailing slash. For a regex rule, end the pattern with /?$.",
+		]);
+	});
+
+	test('never: rules that end with a slash; the log names ten and counts the rest', async () => {
+		const rules = [
+			...Array.from({ length: 12 }, (_, i) => rule(i + 1, `/old-${String(i + 1)}/`, '/new')),
+			rule(20, '/fine', '/new'),
+			rule(21, '^/blog/([a-z-]+)/$', '/new', true),
+		];
+		const { handle } = setup({
+			trailingSlash: 'never',
+			fetched: async () => ({ modified: true, payload: await payloadOf(rules) }),
+		});
+		const { body } = await handle(contractRequest(rootNotify));
+		expect(body).toMatchObject({
+			trailingSlash: { setting: 'never', unreachable: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 21] },
+		});
+		expect(warnings).toHaveLength(1);
+		expect(warnings[0]).toMatch(
+			/^13 Redirection rules never fire on this site: with trailingSlash: 'never', Astro redirects every path they match to the same path without its trailing slash before the middleware runs, and they don't match that one\. Rules: 1 \(\/old-1\/\), 2 .* 10 \(\/old-10\/\) and 3 more\. Switch on "Ignore trailing slashes" in each rule, or write its source without a trailing slash\. For a regex rule, end the pattern with \/\?\$ rather than \/\$\.$/,
+		);
+	});
+});
+
 describe('old versions', () => {
 	test('are deleted after the answer, keeping the one in use', async () => {
 		const { handle, storage } = setup();
@@ -558,7 +598,7 @@ describe('old versions', () => {
 	});
 
 	test('a cleanup that fails is only a warning: the answer is still 200', async () => {
-		const { handle, storage } = setup();
+		const { handle, storage } = setup({ trailingSlash: 'ignore' });
 		storage.state.failing.add('list');
 		const { status } = await handle(contractRequest(rootNotify));
 		expect(status).toBe(200);

@@ -111,7 +111,7 @@ they are written into the server bundle.
 
 | Status | When                                                                                                   |
 | ------ | ------------------------------------------------------------------------------------------------------ |
-| 200    | The rules are pulled and stored: `{ version, count, changed, uncompilable }`                           |
+| 200    | The rules are pulled and stored: `{ version, count, changed, uncompilable, trailingSlash }`            |
 | 401    | The signature failed. `expired` or `future` means the clocks disagree, not the secret                  |
 | 503    | `WPDOCTOR_SECRET` isn't set, or is shorter than 32 bytes                                               |
 | 502    | WordPress couldn't give the rules (or the site has no address for it), or the store couldn't take them |
@@ -132,12 +132,49 @@ again within them is answered again, which is harmless: a sync only pulls.
   without middleware, so no URL that no longer exists would be redirected. This holds with
   `middleware: false` too, for the site's own `redirectMiddleware()`.
 - **`base`.** Rules are matched against the path as requested, the base included.
-- **`trailingSlash: 'always'`** makes Astro answer a path without a trailing slash only when its
-  last segment has a file extension, and the plugin doesn't follow redirects. With it, give
-  `syncPath` an extension, such as `/_wpdoctor/redirect-sync.json`, here and in the plugin; the
-  build stops otherwise.
+- **`trailingSlash`** decides which paths reach the redirects: see
+  [Trailing slashes](#trailing-slashes).
 - **Edge middleware** on Netlify or Vercel runs apart from the functions, so it can't share a
   `memory()` store with the sync route. Use a shared store there.
+
+## Trailing slashes
+
+Keep `trailingSlash` at Astro's default, `'ignore'`, and Redirection's "Ignore trailing slashes"
+switched on, its default. Then every rule redirects as it does in WordPress, however its source
+is written: `/old-page` and `/old-page/` alike.
+
+With `'always'` or `'never'`, Astro redirects a path it spells otherwise itself, before any
+middleware runs: `'always'` adds the trailing slash, unless the last segment has a file extension,
+and `'never'` takes it away. A rule sees only the path Astro redirected to. With "Ignore trailing
+slashes" on, it still matches that, one redirect later. With it off, a rule whose source has the
+other spelling never fires, though it works in WordPress:
+
+| `trailingSlash` | A rule with "Ignore trailing slashes" off never fires when      | Such as                 |
+| --------------- | --------------------------------------------------------------- | ----------------------- |
+| `'always'`      | Its source doesn't end with `/` and has no file extension       | `/old-page`, `^/old$`   |
+| `'never'`       | Its source ends with `/`                                        | `/old-page/`, `^/old/$` |
+| any             | Its source ends with two slashes or more, which Astro collapses | `/old-page//`           |
+
+Astro leaves `/` alone, and paths that start with `/_`, `/@`, `/.` or `//`, so rules for those
+always fire.
+
+**The integration finds these rules for you.** On every sync it checks the rules against the
+site's `trailingSlash`, and:
+
+- answers with their IDs, in `trailingSlash.unreachable`: the WordPress plugin lists them on its
+  status panel, each linked to the rule in Redirection, with how to fix it;
+- logs a warning that names them, such as
+  `1 Redirection rule never fires on this site: with trailingSlash: 'always', Astro redirects every path it matches to the same path with a trailing slash before the middleware runs, and it doesn't match that one. Rule: 12 (/old-page). …`
+
+To fix one, switch on "Ignore trailing slashes" in the rule, or write its source the way the site
+spells paths. For a regex rule, make the slash optional: end the pattern with `/?$`. For a regex
+rule, the integration reports only what it can be sure of from the pattern. One anchored with
+`^/` and `$` that can't match a `?`, such as `^/archive/(\d+)$`, is checked; one such as
+`^/shop/(.*)$`, which can, isn't.
+
+With `'always'`, Astro also answers the sync route only with a trailing slash, and the plugin
+doesn't follow redirects. Give `syncPath` a file extension, such as `/_wpdoctor/redirect-sync.json`,
+here and in the plugin's Sync path setting. The build stops and says so otherwise.
 
 ## Storage
 

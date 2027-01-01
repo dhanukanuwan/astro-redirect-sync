@@ -41,6 +41,7 @@ const SETTINGS: RuntimeSettings = {
 	forwardQueryOnMiss: false,
 	redirectBy: 'redirection',
 	checkInterval: 30,
+	trailingSlash: 'ignore',
 };
 
 /** A WordPress that answers the rules endpoint with `current`, and records each request. */

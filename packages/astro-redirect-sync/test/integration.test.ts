@@ -467,7 +467,7 @@ describe('the settings the runtime gets', () => {
 	test('Astro’s own paths and the sync route are left alone, under the base, and the site’s exclude too', () => {
 		const settings = runtimeSettings(
 			resolveOptions({ ...URL_OPTIONS, exclude: ['/api', /^\/preview\//g], pollInterval: 60 }),
-			config({ base: '/shop/', build: { assets: 'static' } as AstroConfig['build'] }),
+			config({ base: '/shop/', build: { assets: 'static' } as AstroConfig['build'], trailingSlash: 'never' }),
 		);
 		expect(settings).toEqual({
 			wordpressUrl: 'https://cms.example.com',
@@ -485,6 +485,7 @@ describe('the settings the runtime gets', () => {
 			redirectBy: 'redirection',
 			checkInterval: 30,
 			pollInterval: 60,
+			trailingSlash: 'never',
 		});
 		const excluded = exclusionTest(settings.exclude);
 		expect(excluded('/shop/_image')).toBe(true);
