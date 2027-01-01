@@ -1,7 +1,11 @@
-# Astro Headless Bridge
+# Astro Redirect Sync
 
-Astro packages for sites that use WordPress as a headless CMS with an Astro frontend. Published by
-[WPDoctor](https://wpdoctor.se/).
+Astro packages that apply the redirects from WordPress's [Redirection](https://redirection.me/)
+plugin on a headless Astro site. Published by [WPDoctor](https://wpdoctor.se/).
+
+They do only this. They work only with the Redirection plugin and the WPDoctor Redirection Sync for
+Astro plugin, and they aren't a toolkit for headless WordPress in general: posts, pages, menus and
+everything else still come from your own code.
 
 **Status:** in development. Nothing is released yet.
 
@@ -19,10 +23,10 @@ the Astro site applies each change within about a minute, with no rebuild and no
 
 ## The packages
 
-| Package                                                         | What it is                                                                               |
-| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| [`@wpdoctor/astro-redirect-sync`](packages/astro-redirect-sync) | The Astro integration that applies Redirection's redirects. **Start here.**              |
-| [`@wpdoctor/astro-redirect-sync-core`](packages/astro-redirect-sync-core)             | Shared code the integration uses. Install it yourself only to build a store of your own. |
+| Package                                                                   | What it is                                                                               |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| [`@wpdoctor/astro-redirect-sync`](packages/astro-redirect-sync)           | The Astro integration that applies Redirection's redirects. **Start here.**              |
+| [`@wpdoctor/astro-redirect-sync-core`](packages/astro-redirect-sync-core) | Shared code the integration uses. Install it yourself only to build a store of your own. |
 
 ## Get started
 

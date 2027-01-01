@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<ruleset name="Astro Headless Bridge PHP">
+<ruleset name="Astro Redirect Sync PHP">
 	<description>Coding standards for the PHP side of the parity harness, and the e2e suite's mu-plugin.</description>
 
 	<file>parity/php</file>

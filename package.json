@@ -1,7 +1,7 @@
 {
-  "name": "astro-headless-bridge",
+  "name": "astro-redirect-sync-workspace",
   "private": true,
-  "description": "Astro integrations for headless WordPress sites, by WPDoctor. The WordPress plugin lives in its own repository.",
+  "description": "The Astro packages that apply the WordPress Redirection plugin's redirects on a headless Astro site, by WPDoctor. The WordPress plugin lives in its own repository.",
   "license": "GPL-3.0-or-later",
   "author": "Dhanuka Gunarathna (https://wpdoctor.se)",
   "type": "module",

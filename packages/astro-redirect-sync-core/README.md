@@ -1,7 +1,7 @@
 # @wpdoctor/astro-redirect-sync-core
 
 The shared code of
-[`@wpdoctor/astro-redirect-sync`](https://github.com/dhanukanuwan/astro-headless-bridge/tree/main/packages/astro-redirect-sync#readme),
+[`@wpdoctor/astro-redirect-sync`](https://github.com/dhanukanuwan/astro-redirect-sync/tree/main/packages/astro-redirect-sync#readme),
 which applies the WordPress Redirection plugin's redirects on a headless Astro site. Published by
 [WPDoctor](https://wpdoctor.se/). It is only for those redirects.
 
@@ -13,7 +13,7 @@ Usually not. `@wpdoctor/astro-redirect-sync` installs it for you, and its own `s
 Node, Cloudflare, Netlify and Vercel.
 
 Install it yourself only to build
-[a store of your own](https://github.com/dhanukanuwan/astro-headless-bridge/tree/main/packages/astro-redirect-sync#a-store-of-your-own):
+[a store of your own](https://github.com/dhanukanuwan/astro-redirect-sync/tree/main/packages/astro-redirect-sync#a-store-of-your-own):
 for example, Redis through `ioredis` with your own connection settings.
 
 ```sh
@@ -145,7 +145,7 @@ driver that can't write.
 
 Request signing (`sign()`, `verify()`), the WordPress client (`wordpressClient()`) and the rules every
 store follows are described in
-[How the packages work](https://github.com/dhanukanuwan/astro-headless-bridge/blob/main/docs/how-it-works.md#astro-redirect-sync-core).
+[How the packages work](https://github.com/dhanukanuwan/astro-redirect-sync/blob/main/docs/how-it-works.md#astro-redirect-sync-core).
 
 ## Licence
 

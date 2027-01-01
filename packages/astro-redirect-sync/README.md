@@ -25,6 +25,9 @@ fixes that:
 - Each redirect behaves as it does in WordPress: same match, same target, same status. The matching
   is tested against Redirection itself, on thousands of rules and URLs.
 
+The package does only this. It works only with the Redirection plugin and the WPDoctor plugin, and it
+doesn't fetch posts, pages or anything else from WordPress for your site.
+
 ## How it works, in short
 
 1. An editor changes a redirect in Redirection.
@@ -301,7 +304,7 @@ A wrong option stops the build with a message that names it.
 ### A store of your own
 
 Point `storage` at a module of your site whose default export makes the store, with an adapter from
-[`@wpdoctor/astro-redirect-sync-core`](https://github.com/dhanukanuwan/astro-headless-bridge/tree/main/packages/astro-redirect-sync-core#readme):
+[`@wpdoctor/astro-redirect-sync-core`](https://github.com/dhanukanuwan/astro-redirect-sync/tree/main/packages/astro-redirect-sync-core#readme):
 
 ```js
 // astro.config.mjs
@@ -473,11 +476,11 @@ explains each result. The Astro server's log says more: messages from this packa
 
 ## For developers
 
-- [`@wpdoctor/astro-redirect-sync/matcher`](https://github.com/dhanukanuwan/astro-headless-bridge/blob/main/docs/how-it-works.md#the-matcher):
+- [`@wpdoctor/astro-redirect-sync/matcher`](https://github.com/dhanukanuwan/astro-redirect-sync/blob/main/docs/how-it-works.md#the-matcher):
   the matching on its own, with no Astro.
-- [How the packages work](https://github.com/dhanukanuwan/astro-headless-bridge/blob/main/docs/how-it-works.md):
+- [How the packages work](https://github.com/dhanukanuwan/astro-redirect-sync/blob/main/docs/how-it-works.md):
   the sync route, how the rules stay current, request signing.
-- [Development](https://github.com/dhanukanuwan/astro-headless-bridge/blob/main/docs/development.md):
+- [Development](https://github.com/dhanukanuwan/astro-redirect-sync/blob/main/docs/development.md):
   setting up the repository, tests and releases.
 
 ## Licence

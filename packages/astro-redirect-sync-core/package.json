@@ -14,10 +14,10 @@
   "homepage": "https://wpdoctor.se/",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/dhanukanuwan/astro-headless-bridge.git",
+    "url": "git+https://github.com/dhanukanuwan/astro-redirect-sync.git",
     "directory": "packages/astro-redirect-sync-core"
   },
-  "bugs": "https://github.com/dhanukanuwan/astro-headless-bridge/issues",
+  "bugs": "https://github.com/dhanukanuwan/astro-redirect-sync/issues",
   "type": "module",
   "sideEffects": false,
   "engines": {
