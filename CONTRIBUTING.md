@@ -32,6 +32,8 @@ tests run on the core's source, so they don't need it.
 - Pull requests are squash-merged once every CI job is green. Never merge on red.
 - Commit messages say what changed and why, in plain words. No co-author or "Generated with"
   trailers.
+- Merging the "Version packages" pull request publishes the packages to npm (see Releases in the
+  README). Leave it open until the release is meant to go out.
 
 ## Definition of done
 

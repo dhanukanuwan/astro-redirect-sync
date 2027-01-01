@@ -185,6 +185,19 @@ Add one with every change that users will notice:
 pnpm changeset
 ```
 
+The Release workflow (`.github/workflows/release.yml`) runs on every push to `main`. While
+changesets are waiting, it keeps a "Version packages" pull request up to date, with the new
+versions and changelogs, and runs CI on it. Merging that pull request releases:
+`scripts/release-packages.sh` publishes each package whose version isn't on npm yet, the core
+first, with provenance through npm trusted publishing (no npm token is stored), and tags each
+`<name>@<version>`, such as `@wpdoctor/astro-redirect-sync@0.1.0`. There are no GitHub releases
+here: the plugin repository's are the only ones users see. Only a run on `main` publishes.
+
+For a dry run, push to a branch under `release-dry-run/`, or run the workflow by hand: it applies
+the waiting changesets without committing them, runs `npm publish --dry-run` (the versions and each
+tarball's contents) and prints the tags it would push. `sh scripts/release-packages.sh --dry-run`
+does the same locally, after `pnpm version-packages` and `pnpm build`.
+
 The plugin is versioned and released in its own repository.
 
 ## Licence
