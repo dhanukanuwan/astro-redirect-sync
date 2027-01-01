@@ -136,7 +136,7 @@ const kv = {
 
 /** WordPress's rules, from its rules endpoint, signed as the site signs its request. */
 async function wordpressRules() {
-	const { sign } = await import(pathToFileURL(join(root, 'packages/astro-wp-core/dist/index.js')).href);
+	const { sign } = await import(pathToFileURL(join(root, 'packages/astro-redirect-sync-core/dist/index.js')).href);
 	const path = '/wp-json/wpdoctor/v1/redirects';
 	const response = await fetch(`${WORDPRESS_URL}${path}`, {
 		headers: await sign(SECRET, { method: 'GET', path, body: '' }),

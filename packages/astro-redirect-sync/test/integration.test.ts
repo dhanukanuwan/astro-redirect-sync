@@ -238,7 +238,7 @@ describe('astro:config:setup', () => {
 			access: 'secret',
 			optional: true,
 		});
-		expect(update.vite.ssr).toEqual({ noExternal: ['@wpdoctor/astro-redirect-sync', '@wpdoctor/astro-wp-core'] });
+		expect(update.vite.ssr).toEqual({ noExternal: ['@wpdoctor/astro-redirect-sync', '@wpdoctor/astro-redirect-sync-core'] });
 		expect(update.env.schema).not.toHaveProperty('WPDOCTOR_WORDPRESS_URL');
 	});
 

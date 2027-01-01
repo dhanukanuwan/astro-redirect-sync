@@ -3,7 +3,7 @@
  * functions and edge functions the credentials, so the config holds only the store's name.
  */
 import { getStore } from '@netlify/blobs';
-import { netlifyBlobs } from '@wpdoctor/astro-wp-core';
+import { netlifyBlobs } from '@wpdoctor/astro-redirect-sync-core';
 import type { StorageFactory } from '../descriptor.js';
 
 export interface NetlifyBlobsConfig {

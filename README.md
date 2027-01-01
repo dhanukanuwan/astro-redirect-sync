@@ -22,7 +22,7 @@ the Astro site applies each change within about a minute, with no rebuild and no
 | Package                                                         | What it is                                                                               |
 | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | [`@wpdoctor/astro-redirect-sync`](packages/astro-redirect-sync) | The Astro integration that applies Redirection's redirects. **Start here.**              |
-| [`@wpdoctor/astro-wp-core`](packages/astro-wp-core)             | Shared code the integration uses. Install it yourself only to build a store of your own. |
+| [`@wpdoctor/astro-redirect-sync-core`](packages/astro-redirect-sync-core)             | Shared code the integration uses. Install it yourself only to build a store of your own. |
 
 ## Get started
 

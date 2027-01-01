@@ -1,5 +1,5 @@
 ---
-'@wpdoctor/astro-wp-core': patch
+'@wpdoctor/astro-redirect-sync-core': patch
 '@wpdoctor/astro-redirect-sync': patch
 ---
 

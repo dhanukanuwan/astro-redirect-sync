@@ -68,7 +68,7 @@
     "check:package": "publint --strict && attw --pack . --profile esm-only"
   },
   "dependencies": {
-    "@wpdoctor/astro-wp-core": "workspace:^"
+    "@wpdoctor/astro-redirect-sync-core": "workspace:^"
   },
   "devDependencies": {
     "@astrojs/node": "^11.2.3",

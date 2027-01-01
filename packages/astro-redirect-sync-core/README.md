@@ -1,8 +1,9 @@
-# @wpdoctor/astro-wp-core
+# @wpdoctor/astro-redirect-sync-core
 
-The shared core of [WPDoctor](https://wpdoctor.se/)'s Astro integrations for headless WordPress,
-such as
-[`@wpdoctor/astro-redirect-sync`](https://github.com/dhanukanuwan/astro-headless-bridge/tree/main/packages/astro-redirect-sync#readme).
+The shared code of
+[`@wpdoctor/astro-redirect-sync`](https://github.com/dhanukanuwan/astro-headless-bridge/tree/main/packages/astro-redirect-sync#readme),
+which applies the WordPress Redirection plugin's redirects on a headless Astro site. Published by
+[WPDoctor](https://wpdoctor.se/). It is only for those redirects.
 
 **Status:** in development. Nothing is released yet.
 
@@ -16,7 +17,7 @@ Install it yourself only to build
 for example, Redis through `ioredis` with your own connection settings.
 
 ```sh
-npm install @wpdoctor/astro-wp-core
+npm install @wpdoctor/astro-redirect-sync-core
 ```
 
 It uses only web APIs, so it runs on Node 22.23.4 or later, Cloudflare Workers and Deno.
@@ -40,7 +41,7 @@ interface Storage {
 ### `memory()`
 
 ```js
-import { memory } from '@wpdoctor/astro-wp-core';
+import { memory } from '@wpdoctor/astro-redirect-sync-core';
 
 const storage = memory();
 ```
@@ -54,7 +55,7 @@ store.
 
 ```js
 import { env } from 'cloudflare:workers';
-import { cloudflareKV } from '@wpdoctor/astro-wp-core';
+import { cloudflareKV } from '@wpdoctor/astro-redirect-sync-core';
 
 const storage = cloudflareKV(env.REDIRECTS);
 ```
@@ -74,7 +75,7 @@ KV's limits apply:
 
 ```js
 import { createClient } from 'redis';
-import { redis } from '@wpdoctor/astro-wp-core';
+import { redis } from '@wpdoctor/astro-redirect-sync-core';
 
 const client = createClient({ url: process.env.REDIS_URL });
 await client.connect();
@@ -103,7 +104,7 @@ from any of three libraries, and imports none of them:
 
 ```js
 import { getStore } from '@netlify/blobs';
-import { netlifyBlobs } from '@wpdoctor/astro-wp-core';
+import { netlifyBlobs } from '@wpdoctor/astro-redirect-sync-core';
 
 const storage = netlifyBlobs(getStore({ name: 'wpdoctor-redirect-sync', consistency: 'strong' }));
 ```
@@ -120,7 +121,7 @@ takes a store from `getStore()`, and imports nothing from `@netlify/blobs`.
 
 ```js
 import fsLiteDriver from 'unstorage/drivers/fs-lite';
-import { unstorage } from '@wpdoctor/astro-wp-core';
+import { unstorage } from '@wpdoctor/astro-redirect-sync-core';
 
 const storage = unstorage(fsLiteDriver({ base: '.redirects' }));
 ```
@@ -144,7 +145,7 @@ driver that can't write.
 
 Request signing (`sign()`, `verify()`), the WordPress client (`wordpressClient()`) and the rules every
 store follows are described in
-[How the packages work](https://github.com/dhanukanuwan/astro-headless-bridge/blob/main/docs/how-it-works.md#astro-wp-core).
+[How the packages work](https://github.com/dhanukanuwan/astro-headless-bridge/blob/main/docs/how-it-works.md#astro-redirect-sync-core).
 
 ## Licence
 

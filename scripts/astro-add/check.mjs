@@ -6,7 +6,7 @@
 //    the variable to set.
 // 2. With it, pointing at a stand-in WordPress that answers with the payload: a signed notify
 //    pulls the rules, and the site redirects with them.
-// The notify is signed with the @wpdoctor/astro-wp-core the site installed.
+// The notify is signed with the @wpdoctor/astro-redirect-sync-core the site installed.
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -19,7 +19,7 @@ const SYNC = '/_wpdoctor/redirect-sync';
 
 const payload = JSON.parse(readFileSync(process.argv[2], 'utf8')).payload;
 const require = createRequire(`${process.cwd()}/package.json`);
-const { sign } = await import(pathToFileURL(require.resolve('@wpdoctor/astro-wp-core')).href);
+const { sign } = await import(pathToFileURL(require.resolve('@wpdoctor/astro-redirect-sync-core')).href);
 
 function fail(message) {
 	console.error(`astro-add: FAIL: ${message}`);

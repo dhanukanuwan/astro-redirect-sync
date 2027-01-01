@@ -301,7 +301,7 @@ A wrong option stops the build with a message that names it.
 ### A store of your own
 
 Point `storage` at a module of your site whose default export makes the store, with an adapter from
-[`@wpdoctor/astro-wp-core`](https://github.com/dhanukanuwan/astro-headless-bridge/tree/main/packages/astro-wp-core#readme):
+[`@wpdoctor/astro-redirect-sync-core`](https://github.com/dhanukanuwan/astro-headless-bridge/tree/main/packages/astro-redirect-sync-core#readme):
 
 ```js
 // astro.config.mjs
@@ -311,7 +311,7 @@ storage: { entrypoint: './src/redirect-storage.ts', config: { prefix: 'site-a:' 
 ```ts
 // src/redirect-storage.ts
 import { Redis } from 'ioredis';
-import { redis } from '@wpdoctor/astro-wp-core';
+import { redis } from '@wpdoctor/astro-redirect-sync-core';
 import type { StorageFactory } from '@wpdoctor/astro-redirect-sync';
 
 const create: StorageFactory<{ prefix: string }> = ({ prefix }, { env }) =>

@@ -12,7 +12,7 @@ import {
 	verify,
 	type Storage,
 	type Verification,
-} from '@wpdoctor/astro-wp-core';
+} from '@wpdoctor/astro-redirect-sync-core';
 import type { RedirectRule } from '../matcher/types.js';
 import type { FetchedRules } from '../wordpress.js';
 import type { Background } from './background.js';

@@ -1,5 +1,5 @@
 // Stands in for the integration's virtual module, which only an Astro build has.
-import { memory } from '@wpdoctor/astro-wp-core';
+import { memory } from '@wpdoctor/astro-redirect-sync-core';
 import type { StorageContext } from '../../src/storage/descriptor.js';
 import type { RuntimeSettings } from '../../src/runtime/settings.js';
 

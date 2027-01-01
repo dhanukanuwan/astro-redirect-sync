@@ -23,7 +23,7 @@ pnpm wp-env start   # WordPress on http://localhost:8890 (admin / password), wit
 [docs/development.md](docs/development.md) lists every command, and
 [docs/how-it-works.md](docs/how-it-works.md) describes how the packages work inside.
 
-`@wpdoctor/astro-redirect-sync` imports `@wpdoctor/astro-wp-core` through its build, so run
+`@wpdoctor/astro-redirect-sync` imports `@wpdoctor/astro-redirect-sync-core` through its build, so run
 `pnpm build` after changing the core and before type-checking or linting (`pnpm check` does). The
 tests run on the core's source, so they don't need it.
 

@@ -1,4 +1,4 @@
-import { WordPressError, wordpressClient } from '@wpdoctor/astro-wp-core';
+import { WordPressError, wordpressClient } from '@wpdoctor/astro-redirect-sync-core';
 import { describe, expect, test, vi } from 'vitest';
 import example from '../../../contract/payload.json' with { type: 'json' };
 import { RULES_ROUTE, SKIP_REASONS, fetchRules, rulesPayload, rulesVersion } from '../src/wordpress.js';

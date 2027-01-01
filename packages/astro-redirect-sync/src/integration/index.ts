@@ -14,7 +14,7 @@ import { memory } from '../storage/descriptors.js';
 import { resolveOptions, type RedirectSyncOptions, type ResolvedOptions } from './options.js';
 
 const PACKAGE = '@wpdoctor/astro-redirect-sync';
-const CORE = '@wpdoctor/astro-wp-core';
+const CORE = '@wpdoctor/astro-redirect-sync-core';
 
 /** The module the runtime reads its settings and its store from. */
 export const VIRTUAL_CONFIG = `virtual:${PACKAGE}/config`;

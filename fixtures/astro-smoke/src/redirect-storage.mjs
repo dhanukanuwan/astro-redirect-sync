@@ -1,6 +1,6 @@
 // A store of the site's own: memory, holding one version of the rules, as the sync route writes
 // them. The version is the SHA-256 of the rules' JSON, which the runtime checks.
-import { memory } from '@wpdoctor/astro-wp-core';
+import { memory } from '@wpdoctor/astro-redirect-sync-core';
 
 const rules = [
 	{

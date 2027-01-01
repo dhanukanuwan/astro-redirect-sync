@@ -1,7 +1,7 @@
-import type { Storage } from '@wpdoctor/astro-wp-core';
+import type { Storage } from '@wpdoctor/astro-redirect-sync-core';
 import { createClient } from 'redis';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
-import { storageContract } from '../../astro-wp-core/test/storage-contract.js';
+import { storageContract } from '../../astro-redirect-sync-core/test/storage-contract.js';
 import { redis, upstash, type StorageContext } from '../src/index.js';
 import { createStorage } from '../src/storage/descriptor.js';
 import createRedis from '../src/storage/entrypoints/redis.js';

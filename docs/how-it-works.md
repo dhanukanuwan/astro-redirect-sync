@@ -39,7 +39,7 @@ again within them is answered again, which is harmless: a sync only pulls.
 `@wpdoctor/astro-redirect-sync/matcher` is the matching itself, with no Astro: `compileRules()`,
 `matchRule()`, `hasRule()` and `sanitizeLocation()`, for other frameworks and for tests.
 
-## astro-wp-core
+## astro-redirect-sync-core
 
 ### Request signing
 
@@ -53,7 +53,7 @@ endpoint. A signed request carries two headers:
   with its query string; the body is the raw body, empty for a `GET`.
 
 ```js
-import { sign, verify } from '@wpdoctor/astro-wp-core';
+import { sign, verify } from '@wpdoctor/astro-redirect-sync-core';
 
 const headers = await sign(secret, { method: 'GET', path: '/wp-json/wpdoctor/v1/redirects' });
 // { 'X-WPDoctor-Timestamp': '1798761600', 'X-WPDoctor-Signature': 'sha256=…' }
@@ -90,7 +90,7 @@ use: at least 32 bytes in UTF-8 (`MIN_SECRET_LENGTH`), as the WordPress plugin r
 `wordpressClient()` reads the WPDoctor plugin's REST routes:
 
 ```js
-import { wordpressClient, WordPressError } from '@wpdoctor/astro-wp-core';
+import { wordpressClient, WordPressError } from '@wpdoctor/astro-redirect-sync-core';
 
 const wordpress = wordpressClient({
   url: 'https://cms.example.com', // where WordPress is, with its subfolder if it has one
@@ -164,7 +164,7 @@ interface Storage {
 - A store may be eventually consistent between locations, as Workers KV is: write a value before
   the key that points at it, and cope with a key that isn't there yet.
 
-Each adapter passes the same contract tests (`packages/astro-wp-core/test/storage-contract.ts`).
+Each adapter passes the same contract tests (`packages/astro-redirect-sync-core/test/storage-contract.ts`).
 `redis()` also runs them against a real Redis, and against Upstash's REST API through
 serverless-redis-http; `netlifyBlobs()` against Netlify Blobs' local sandbox; `unstorage()` with
 unstorage's memory and fs-lite drivers.
