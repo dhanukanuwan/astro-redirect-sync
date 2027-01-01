@@ -4,7 +4,8 @@ Applies the redirects you manage in the WordPress [Redirection](https://redirect
 headless Astro site, and keeps them in sync within about a minute of every change. Published by
 [WPDoctor](https://wpdoctor.se/).
 
-**Status:** in development. Nothing is released yet.
+**Documentation:** [wpdoctor.se/en/docs/redirect-sync](https://wpdoctor.se/en/docs/redirect-sync/), with a guide for each host (Node,
+Cloudflare, Netlify and Vercel) and troubleshooting.
 
 ## Why this exists
 
@@ -60,7 +61,9 @@ In WordPress, go to **Settings → Redirection Sync for Astro**, press **Generat
 
 ### Step 2: Install the package for your host
 
-Pick your host. Each section installs the package and chooses where the rules are kept.
+Pick your host. Each section installs the package and chooses where the rules are kept. The
+documentation has a step-by-step guide for each: [Node](https://wpdoctor.se/en/docs/redirect-sync/hosts/node/),
+[Cloudflare](https://wpdoctor.se/en/docs/redirect-sync/hosts/cloudflare/), [Netlify](https://wpdoctor.se/en/docs/redirect-sync/hosts/netlify/) and [Vercel](https://wpdoctor.se/en/docs/redirect-sync/hosts/vercel/).
 
 #### Node, on one server
 
@@ -270,7 +273,9 @@ From now on, every change in Redirection reaches the site within about a minute.
 
 ## Options
 
-All options are optional. Set them in `astro.config.mjs`: `redirectSync({ … })`.
+All options are optional. Set them in `astro.config.mjs`: `redirectSync({ … })`. The
+[Astro reference](https://wpdoctor.se/en/docs/redirect-sync/astro/) in the documentation covers them, storage and the runtime API in more
+detail.
 
 | Option               | Default                    | What it does                                                                                                                                                                                                         |
 | -------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -424,7 +429,12 @@ const listed = urls.filter((url) => index === null || !hasRule(index, url));
 - **Several environments:** give each its own WordPress address and secret. Don't point staging at
   production's WordPress.
 
+More in the documentation's [limits and gotchas](https://wpdoctor.se/en/docs/redirect-sync/limits/).
+
 ## Troubleshooting
+
+The documentation's [troubleshooting page](https://wpdoctor.se/en/docs/redirect-sync/troubleshooting/) covers both sides, WordPress
+and Astro.
 
 ### Build errors and warnings
 
@@ -479,6 +489,18 @@ reached WordPress. Its log says why: look for `couldn't be reported to WordPress
 6. **Is a cache in front of the site** (a CDN, the browser) serving an older answer? Test with
    `curl -I`.
 
+## Documentation
+
+The full documentation is on [wpdoctor.se](https://wpdoctor.se/en/docs/redirect-sync/):
+
+- [Install](https://wpdoctor.se/en/docs/redirect-sync/install/): both sides, from the start to a working redirect.
+- Host guides: [Node](https://wpdoctor.se/en/docs/redirect-sync/hosts/node/), [Cloudflare](https://wpdoctor.se/en/docs/redirect-sync/hosts/cloudflare/),
+  [Netlify](https://wpdoctor.se/en/docs/redirect-sync/hosts/netlify/) and [Vercel](https://wpdoctor.se/en/docs/redirect-sync/hosts/vercel/).
+- [Astro reference](https://wpdoctor.se/en/docs/redirect-sync/astro/): the integration's options, storage and runtime API.
+- [WordPress reference](https://wpdoctor.se/en/docs/redirect-sync/wordpress/): the plugin's settings, sync status and WP-CLI.
+- [How it works](https://wpdoctor.se/en/docs/redirect-sync/how-it-works/), [Troubleshooting](https://wpdoctor.se/en/docs/redirect-sync/troubleshooting/) and
+  [Limits and gotchas](https://wpdoctor.se/en/docs/redirect-sync/limits/).
+
 ## Report a bug, a security issue or a feature request
 
 - **A security issue:** please don't open an issue, because issues are public. Report it privately
@@ -513,3 +535,6 @@ If you can't tell, open it in either, and we'll move it.
 
 GPL-3.0-or-later. Copyright (C) 2026 Dhanuka Gunarathna. The matcher is derived from the Redirection
 plugin by John Godley (GPL-3.0-or-later).
+
+[Redirection](https://redirection.me/) is a plugin by John Godley, and Astro is made by the Astro
+team. This project works with both, and is not made or endorsed by either.
