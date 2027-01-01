@@ -21,7 +21,25 @@ npx astro add node @wpdoctor/astro-redirect-sync
 It installs the package and adds the integration to `astro.config.mjs` with no options:
 `wpdoctorredirectSync()`, the name Astro makes from the package's. The site then reads the WordPress
 site's address from the server environment variable `WPDOCTOR_WORDPRESS_URL`, and keeps the rules in
-memory. Go on from step 3. Or, by hand:
+memory. That suits one Node server. On Cloudflare, Netlify or Vercel, which run a site in many
+instances, give the integration a shared store first (see [Storage](#storage)): a notify reaches
+only one instance, so with `memory()` the others keep the rules they have. The build warns when
+such a site is left on `memory()`. For Cloudflare:
+
+```sh
+npx astro add cloudflare @wpdoctor/astro-redirect-sync
+```
+
+Then, in `astro.config.mjs`, give the integration the store:
+
+```js
+import wpdoctorredirectSync, { cloudflareKV } from '@wpdoctor/astro-redirect-sync';
+// ...
+integrations: [wpdoctorredirectSync({ storage: cloudflareKV({ binding: 'REDIRECTS' }) })],
+```
+
+and declare its namespace in `cloudflare.config.ts`, with `REDIRECTS: bindings.kv()` in `env`.
+Go on from step 3. Or, by hand:
 
 1. Install the package, and an adapter if the site has none.
 
@@ -47,9 +65,11 @@ memory. Go on from step 3. Or, by hand:
    `WPDOCTOR_SECRET`: the same value as the plugin's, 32 bytes or more. The integration declares it
    as an optional server secret with `astro:env`, so it is read at runtime and never written into
    the build. On Cloudflare, declare it with `bindings.secret()` in `cloudflare.config.ts`.
-   Without the `wordpressUrl` option, give the server `WPDOCTOR_WORDPRESS_URL` the same way. Until
-   it has one, the site serves its pages, redirects nothing, and the sync route answers 502 and
-   names the variable.
+   Without the `wordpressUrl` option, give the server `WPDOCTOR_WORDPRESS_URL` the same way. On
+   Cloudflare the address isn't secret, so it can also be a text binding with its value in
+   `cloudflare.config.ts`: `WPDOCTOR_WORDPRESS_URL: bindings.text('https://cms.example.com')`. Until
+   the server has an address, the site serves its pages, redirects nothing, and the sync route
+   answers 502 and names the variable.
 4. In WordPress, under **Settings → WPDoctor Astro Headless Bridge**, add the site's address to the
    frontend URLs, with its `base` if it has one, and switch on the redirect module.
 
@@ -134,14 +154,14 @@ export default defineConfig({
 });
 ```
 
-| Value                                         | Host                    | What it needs                                                                                                                                                              |
-| --------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `memory()`                                    | One Node server         | Nothing. With several instances, only the one that gets the notify learns of it: set `pollInterval`, or use a shared store.                                                |
-| `cloudflareKV({ binding })`                   | Cloudflare Workers      | A KV namespace declared with `bindings.kv()` in `cloudflare.config.ts`.                                                                                                    |
-| `netlifyBlobs({ name? })`                     | Netlify                 | `@netlify/blobs` installed. The store is `wpdoctor-redirect-sync` unless named; reads are strongly consistent.                                                             |
-| `redis({ urlEnv?, keyPrefix? })`              | Node, several instances | `redis` (node-redis) installed, and the database's URL in `REDIS_URL`, or in the variable `urlEnv` names.                                                                  |
-| `upstash({ urlEnv?, tokenEnv?, keyPrefix? })` | Vercel, any host        | `@upstash/redis` installed, and the REST URL and token in `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (or Vercel's `KV_REST_API_URL` and `KV_REST_API_TOKEN`). |
-| `unstorage(sessionDrivers.x(options))`        | Any                     | An unstorage driver, given as Astro's `sessionDrivers` from `astro/config` give one.                                                                                       |
+| Value                                         | Host                    | What it needs                                                                                                                                                                 |
+| --------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `memory()`                                    | One Node server         | Nothing. With several instances, only the one that gets the notify learns of it: set `pollInterval`, or use a shared store. The build warns on Cloudflare, Netlify or Vercel. |
+| `cloudflareKV({ binding })`                   | Cloudflare Workers      | A KV namespace declared with `bindings.kv()` in `cloudflare.config.ts`.                                                                                                       |
+| `netlifyBlobs({ name? })`                     | Netlify                 | `@netlify/blobs` installed. The store is `wpdoctor-redirect-sync` unless named; reads are strongly consistent.                                                                |
+| `redis({ urlEnv?, keyPrefix? })`              | Node, several instances | `redis` (node-redis) installed, and the database's URL in `REDIS_URL`, or in the variable `urlEnv` names.                                                                     |
+| `upstash({ urlEnv?, tokenEnv?, keyPrefix? })` | Vercel, any host        | `@upstash/redis` installed, and the REST URL and token in `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (or Vercel's `KV_REST_API_URL` and `KV_REST_API_TOKEN`).    |
+| `unstorage(sessionDrivers.x(options))`        | Any                     | An unstorage driver, given as Astro's `sessionDrivers` from `astro/config` give one.                                                                                          |
 
 - **No credentials in the config.** `astro.config.mjs` runs at build time and the store is used in
   the server, so each value only names a module and its settings, which are written into the
