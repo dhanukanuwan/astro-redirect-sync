@@ -1,115 +1,31 @@
 # @wpdoctor/astro-wp-core
 
 The shared core of [WPDoctor](https://wpdoctor.se/)'s Astro integrations for headless WordPress,
-such as [`@wpdoctor/astro-redirect-sync`](../astro-redirect-sync). They depend on it, so you
-rarely install it yourself.
-
-It uses only web APIs (Web Crypto, `fetch`), so it runs on Node 22.23.4 or later (tested on 22, 24
-and 26), Cloudflare Workers and Deno.
+such as
+[`@wpdoctor/astro-redirect-sync`](https://github.com/dhanukanuwan/astro-headless-bridge/tree/main/packages/astro-redirect-sync#readme).
 
 **Status:** in development. Nothing is released yet.
 
-## Request signing
+## Do you need it?
 
-WordPress and the frontend sign the requests they send each other with a shared secret: the
-WordPress plugin signs its notify to the frontend, and the frontend signs its read of the rules
-endpoint. A signed request carries two headers:
+Usually not. `@wpdoctor/astro-redirect-sync` installs it for you, and its own `storage` option covers
+Node, Cloudflare, Netlify and Vercel.
 
-- `X-WPDoctor-Timestamp`: the time of signing, in Unix seconds.
-- `X-WPDoctor-Signature`: `sha256=` and the lowercase hex HMAC-SHA256, keyed with the secret, over
-  `timestamp + "." + METHOD + "." + path + "." + body`. The path is the request target as sent,
-  with its query string; the body is the raw body, empty for a `GET`.
+Install it yourself only to build
+[a store of your own](https://github.com/dhanukanuwan/astro-headless-bridge/tree/main/packages/astro-redirect-sync#a-store-of-your-own):
+for example, Redis through `ioredis` with your own connection settings.
 
-```js
-import { sign, verify } from '@wpdoctor/astro-wp-core';
-
-const headers = await sign(secret, { method: 'GET', path: '/wp-json/wpdoctor/v1/redirects' });
-// { 'X-WPDoctor-Timestamp': '1798761600', 'X-WPDoctor-Signature': 'sha256=…' }
-
-const result = await verify(secret, {
-  method: request.method,
-  path: url.pathname + url.search,
-  body: new Uint8Array(await request.arrayBuffer()),
-  timestamp: request.headers.get('X-WPDoctor-Timestamp'),
-  signature: request.headers.get('X-WPDoctor-Signature'),
-});
+```sh
+npm install @wpdoctor/astro-wp-core
 ```
 
-`verify()` checks the format, then the signature (in constant time), then the time, and gives the
-first result that applies:
+It uses only web APIs, so it runs on Node 22.23.4 or later, Cloudflare Workers and Deno.
 
-| Result          | When                                                                      |
-| --------------- | ------------------------------------------------------------------------- |
-| `malformed`     | A header is missing, or isn't in the form above                           |
-| `bad-signature` | Not signed with this secret, or the request changed after signing         |
-| `expired`       | Signed with this secret, more than 300 seconds before this server's clock |
-| `future`        | Signed with this secret, more than 300 seconds after this server's clock  |
-| `valid`         | None of the above                                                         |
+## Storage adapters
 
-Because the time is checked last, `expired` and `future` mean the secret is right and only the two
-servers' clocks disagree.
-
-Both functions take the time in Unix seconds as an optional last argument, for tests. Both throw a
-`TypeError` for an empty secret. `isUsableSecret(secret)` tells whether a secret is long enough to
-use: at least 32 bytes in UTF-8 (`MIN_SECRET_LENGTH`), as the WordPress plugin requires.
-
-## WordPress client
-
-`wordpressClient()` reads the WPDoctor plugin's REST routes:
-
-```js
-import { wordpressClient, WordPressError } from '@wpdoctor/astro-wp-core';
-
-const wordpress = wordpressClient({
-  url: 'https://cms.example.com', // where WordPress is, with its subfolder if it has one
-  auth: { secret: process.env.WPDOCTOR_SECRET },
-  // or: auth: { username: 'astro', applicationPassword: 'abcd efgh ijkl mnop qrst uvwx' },
-});
-
-const result = await wordpress.get('wpdoctor/v1/redirects', { schema: 1, ifNoneMatch: etag });
-if (result.status === 304) {
-  // what you hold is still current
-} else {
-  result.data; // the payload, with schema 1
-  result.etag; // its ETag, for the next ifNoneMatch
-}
-```
-
-| Option       | Default            | What it does                                                                                                 |
-| ------------ | ------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `url`        |                    | The WordPress site's address. Required.                                                                      |
-| `auth`       |                    | `{ secret }` signs each request; `{ username, applicationPassword }` uses an Application Password. Required. |
-| `restUrl`    | `{url}/wp-json/`   | The REST API's root, when it is elsewhere, such as `https://cms.example.com/?rest_route=/`                   |
-| `timeout`    | `6000`             | Milliseconds one attempt may take, the body included                                                         |
-| `retryDelay` | `500`              | Milliseconds before the retry                                                                                |
-| `fetch`      | the global `fetch` | The `fetch` to use                                                                                           |
-
-Each request is tried once more after a timeout, a failed connection or a 5xx answer, and signed
-again for the retry. Two attempts and the pause fit inside the 15 seconds the plugin waits for a
-frontend to answer its notify. Redirects aren't followed: the signature covers the path, so set
-`url` to the address WordPress answers at.
-
-A request that fails throws a `WordPressError`, whose `message` says what happened in words and
-whose `kind` says what kind of failure it was:
-
-| `kind`             | When                                                                                           |
-| ------------------ | ---------------------------------------------------------------------------------------------- |
-| `timeout`          | No complete answer in time, twice                                                              |
-| `network`          | WordPress couldn't be reached, twice                                                           |
-| `redirect`         | WordPress answered with a redirect; `location` says where to                                   |
-| `unauthorized`     | 401; `code` is WordPress's error code, and `signature` why it refused the signature, if it did |
-| `forbidden`        | 403: the user isn't allowed to do this                                                         |
-| `http`             | Any other status, such as a 503 twice; `status` and `code` say which                           |
-| `invalid-response` | A 200 that isn't JSON, or isn't the payload it should be                                       |
-| `schema`           | A payload of another schema than the one asked for, or none                                    |
-
-A `signature` of `expired` or `future` means the secret is right and the two servers' clocks
-differ by more than 5 minutes.
-
-## Storage
-
-An integration keeps what it pulls from WordPress in a store that every instance of the site can
-read. Each adapter gives the same small interface, `Storage`:
+Each adapter turns a client you already have into the store the integrations use. Give the result to
+`@wpdoctor/astro-redirect-sync` from a store module, as its README shows. A store of your own can also
+be any object with these methods:
 
 ```ts
 interface Storage {
@@ -120,17 +36,6 @@ interface Storage {
   list(prefix: string): Promise<string[]>;
 }
 ```
-
-- **Keys** are 1–200 characters of `A–Z a–z 0–9 : . _ -`, other than `.` and `..`, and case counts.
-  An adapter refuses any other key with a `TypeError` (`isStorageKey()` and `assertStorageKey()`
-  check one).
-- **Values** are strings, kept exactly.
-- `get()` gives `null` for a key that isn't there. `set()` replaces; deleting a missing key is no
-  error.
-- `list(prefix)` gives every key that starts with the prefix, in no particular order; an empty
-  prefix gives them all.
-- A store may be eventually consistent between locations, as Workers KV is: write a value before
-  the key that points at it, and cope with a key that isn't there yet.
 
 ### `memory()`
 
@@ -235,10 +140,11 @@ driver that can't write.
   keys that aren't encoded ones, as when the store is shared. It suits a store of a few keys, which
   is what the integrations keep.
 
-Each adapter passes the same contract tests (`packages/astro-wp-core/test/storage-contract.ts`).
-`redis()` also runs them against a real Redis, and against Upstash's REST API through
-serverless-redis-http; `netlifyBlobs()` against Netlify Blobs' local sandbox; `unstorage()` with
-unstorage's memory and fs-lite drivers.
+## For developers
+
+Request signing (`sign()`, `verify()`), the WordPress client (`wordpressClient()`) and the rules every
+store follows are described in
+[How the packages work](https://github.com/dhanukanuwan/astro-headless-bridge/blob/main/docs/how-it-works.md#astro-wp-core).
 
 ## Licence
 
