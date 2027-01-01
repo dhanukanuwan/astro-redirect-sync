@@ -1,0 +1,81 @@
+name: Bug report
+description: Something in the Astro packages doesn't work as their README says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting. Please check the [Troubleshooting](https://github.com/dhanukanuwan/astro-redirect-sync/tree/main/packages/astro-redirect-sync#troubleshooting) section of `@wpdoctor/astro-redirect-sync`'s README first.
+
+        **A security issue?** Don't report it here, because issues are public. [Report it privately](https://github.com/dhanukanuwan/astro-redirect-sync/security/advisories/new) instead.
+
+        **Never paste the shared secret** (`WPDOCTOR_SECRET`) or your store's credentials in an issue. If one ends up in an issue, change it.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you saw, and where (the build, a request to the site, the site's log, the sync status in WordPress).
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+      description: For a redirect, say what WordPress does with the same URL.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The steps that show the problem. For a redirect, include the rule from Redirection (source, target, match options) and the URL you requested.
+      placeholder: |
+        1. In Redirection, add a redirect from /old to /new
+        2. Request https://astro-site.example/old
+        3. …
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: The integration's options
+      description: The `redirectSync({ … })` part of `astro.config.mjs`, and the site's `output` and `trailingSlash` settings. Leave out secrets.
+      render: js
+  - type: input
+    id: package-versions
+    attributes:
+      label: Package versions
+      description: '`@wpdoctor/astro-redirect-sync`, and `@wpdoctor/astro-redirect-sync-core` if you use it directly.'
+      placeholder: '@wpdoctor/astro-redirect-sync 0.1.0'
+    validations:
+      required: true
+  - type: input
+    id: astro-version
+    attributes:
+      label: Astro version, adapter and Node version
+      placeholder: Astro 7.5.4, @astrojs/node, Node 24
+    validations:
+      required: true
+  - type: input
+    id: host-storage
+    attributes:
+      label: Host and store
+      description: Where the site runs, and the `storage` it uses.
+      placeholder: Cloudflare Workers, cloudflareKV()
+    validations:
+      required: true
+  - type: input
+    id: wordpress-side
+    attributes:
+      label: The WordPress side
+      description: The versions of the WordPress plugin and Redirection.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Errors and log messages
+      description: The build output or the site's log lines that mention redirects or the sync. Remove secrets and private data first.
+      render: text
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else

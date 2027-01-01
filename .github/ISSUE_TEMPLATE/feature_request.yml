@@ -1,0 +1,31 @@
+name: Feature request
+description: Suggest a change or something new for the Astro packages.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the idea. The packages do one thing, applying Redirection's redirects on an Astro site, so requests for other WordPress data in Astro are usually out of scope. A request for the WordPress side belongs in [wpdoctor-redirection-sync-for-astro](https://github.com/dhanukanuwan/wpdoctor-redirection-sync-for-astro/issues/new/choose).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The task or problem behind the request, and what gets in the way today. Include your host and store if they matter.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would help?
+      description: The change you have in mind, as you would use it, for example a new option or a store for another host.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What have you tried instead?
+      description: Workarounds or other ways you considered, if any.
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else

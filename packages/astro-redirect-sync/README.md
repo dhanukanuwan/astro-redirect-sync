@@ -479,6 +479,27 @@ reached WordPress. Its log says why: look for `couldn't be reported to WordPress
 6. **Is a cache in front of the site** (a CDN, the browser) serving an older answer? Test with
    `curl -I`.
 
+## Report a bug, a security issue or a feature request
+
+- **A security issue:** please don't open an issue, because issues are public. Report it privately
+  with
+  [Report a vulnerability](https://github.com/dhanukanuwan/astro-redirect-sync/security/advisories/new)
+  on GitHub. [SECURITY.md](https://github.com/dhanukanuwan/astro-redirect-sync/blob/main/SECURITY.md)
+  says what to include and what happens next.
+- **A bug:** check [Troubleshooting](#troubleshooting) first. If it doesn't help,
+  [open a bug report](https://github.com/dhanukanuwan/astro-redirect-sync/issues/new?template=bug_report.yml).
+  The form asks for what happened, the steps that show it, your options and your versions, host and
+  store. Never paste the shared secret or your store's credentials in an issue.
+- **A feature request:**
+  [open a feature request](https://github.com/dhanukanuwan/astro-redirect-sync/issues/new?template=feature_request.yml),
+  and say what you're trying to do as well as the change you have in mind.
+
+Not sure which repository? A problem on the Astro site (redirects that don't fire there, build
+errors, the site's log messages) belongs here. A problem in WordPress (the plugin's settings screen,
+its sync status, WP-CLI) belongs in
+[the plugin's repository](https://github.com/dhanukanuwan/wpdoctor-redirection-sync-for-astro/issues/new/choose).
+If you can't tell, open it in either, and we'll move it.
+
 ## For developers
 
 - [`@wpdoctor/astro-redirect-sync/matcher`](https://github.com/dhanukanuwan/astro-redirect-sync/blob/main/docs/how-it-works.md#the-matcher):
