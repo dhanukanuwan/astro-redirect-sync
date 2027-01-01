@@ -245,9 +245,11 @@ jobs:
           coverage: none
           tools: composer:v2
       - run: pnpm install --frozen-lockfile
-      - name: The WordPress plugin (latest release, or main)
+      - name: The WordPress plugin (the pull request's branch, else its latest release, or main)
         run: pnpm e2e:plugin
         env:
           GH_TOKEN: ${{ secrets.CROSS_REPO_READ_TOKEN }}
+          # A contract change: the plugin's side, on a branch of the same name (scripts/e2e-plugin.sh).
+          E2E_PLUGIN_BRANCH: ${{ github.head_ref }}
       - name: e2e suite
         run: pnpm e2e ${{ matrix.site }}

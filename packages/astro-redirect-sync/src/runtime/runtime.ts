@@ -139,6 +139,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
 		storage,
 		fetchRules: () => pull(),
 		store,
+		trailingSlash: settings.trailingSlash,
 		warn: options.warn,
 		now: options.now,
 	});

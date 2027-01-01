@@ -103,6 +103,7 @@ export function runtimeSettings(options: ResolvedOptions, config: AstroConfig): 
 		redirectBy: options.redirectBy,
 		checkInterval: options.checkInterval,
 		pollInterval: options.pollInterval,
+		trailingSlash: config.trailingSlash,
 	};
 }
 

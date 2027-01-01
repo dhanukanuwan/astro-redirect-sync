@@ -3,6 +3,8 @@
  * `astro.config.mjs` runs at build time and the bundle may run in a Worker or a function.
  */
 
+import type { TrailingSlash } from './trailing-slash.js';
+
 /** A path to leave alone: the path itself and every path below it, or a pattern. */
 export type Exclusion = { path: string } | { pattern: string; flags: string };
 
@@ -41,6 +43,8 @@ export interface RuntimeSettings {
 	checkInterval: number;
 	/** Seconds between checks with WordPress itself, or undefined for none. */
 	pollInterval?: number | undefined;
+	/** The site's `trailingSlash` setting, which decides the paths Astro redirects itself. */
+	trailingSlash: TrailingSlash;
 }
 
 /** A path, or a regular expression tested against the path, as the `exclude` options take them. */

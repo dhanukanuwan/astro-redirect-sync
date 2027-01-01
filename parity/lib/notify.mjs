@@ -14,7 +14,8 @@
 // /shop/_wpdoctor/redirect-sync. The frontend checks the signature, pulls the rules from the rules
 // endpoint, stores them and answers with JSON:
 //
-//   200 { version, count, changed, uncompilable }      the rules it now holds
+//   200 { version, count, changed, uncompilable,      the rules it now holds
+//         trailingSlash }
 //   401 { error: 'signature', signature, message }     the signature failed: `signature` is the
 //                                                      result, as in signing.json
 //   503 { error: 'no-secret', message }                the frontend has no secret to check with
@@ -22,8 +23,11 @@
 //
 // The 200 answer: `version` is the payload's version, `count` the number of its rules, `changed`
 // whether the frontend held another version before, and `uncompilable` the IDs of regex rules
-// JavaScript can't compile, which never match there. The example's answers are those for the
-// payload in payload.json.
+// JavaScript can't compile, which never match there. `trailingSlash` is `{ setting, unreachable }`:
+// the frontend's trailingSlash setting (Astro's: always, never or ignore) and the IDs of the rules
+// it keeps from ever firing, because the frontend redirects every path they match to add or take
+// away a trailing slash before the rules are tried. The example's answers are those for the
+// payload in payload.json, on a frontend with trailingSlash: 'always'.
 import { payloadExample } from './payload.mjs';
 import { NOW, RESULTS, SECRET, SIGNATURE_HEADER, TIMESTAMP_HEADER, signature, verify } from './signing.mjs';
 
@@ -37,11 +41,20 @@ export const BODY = JSON.stringify({ event: 'redirects.changed' });
 /** Each error code, with the status it comes with. */
 export const ERRORS = { signature: 401, 'no-secret': 503, wordpress: 502, storage: 502 };
 
-const SUCCESS_FIELDS = ['changed', 'count', 'uncompilable', 'version'];
+const SUCCESS_FIELDS = ['changed', 'count', 'trailingSlash', 'uncompilable', 'version'];
+
+/** The values of the frontend's trailingSlash setting. */
+export const TRAILING_SLASH_SETTINGS = ['always', 'never', 'ignore'];
 const VERSION = /^[0-9a-f]{64}$/;
 
 /** The payload.json rules the frontend can't compile: rule 13's possessive quantifier. */
 const UNCOMPILABLE = [13];
+
+/**
+ * The payload.json rules a frontend with trailingSlash: 'always' keeps from firing: rule 2,
+ * /Blog/Post, has no trailing slash and doesn't ignore it.
+ */
+const TRAILING_SLASH = { setting: 'always', unreachable: [2] };
 
 const FRONTENDS = [
 	{ name: 'a frontend at the root of its host', frontend: 'https://www.example.com', syncPath: SYNC_PATH },
@@ -187,13 +200,13 @@ export function notifyExample() {
 				name: 'synced',
 				when: "The frontend pulled the rules and stored a version it didn't have",
 				status: 200,
-				body: { ...held, changed: true, uncompilable: UNCOMPILABLE },
+				body: { ...held, changed: true, uncompilable: UNCOMPILABLE, trailingSlash: TRAILING_SLASH },
 			},
 			{
 				name: 'unchanged',
 				when: 'The frontend pulled the rules and already had their version',
 				status: 200,
-				body: { ...held, changed: false, uncompilable: UNCOMPILABLE },
+				body: { ...held, changed: false, uncompilable: UNCOMPILABLE, trailingSlash: TRAILING_SLASH },
 			},
 			...signatureAnswers,
 			{
@@ -222,6 +235,8 @@ export function notifyExample() {
 }
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isRuleIds = (ids) =>
+	Array.isArray(ids) && ids.every((id, i) => Number.isInteger(id) && id > 0 && (i === 0 || id > ids[i - 1]));
 const sameKeys = (value, keys) => JSON.stringify(Object.keys(value).sort()) === JSON.stringify([...keys].sort());
 
 /**
@@ -248,9 +263,21 @@ export function answerProblems({ status, body }) {
 		if (typeof body.changed !== 'boolean') {
 			problems.push(`changed ${JSON.stringify(body.changed)} is not a boolean`);
 		}
-		const ids = body.uncompilable;
-		if (!Array.isArray(ids) || !ids.every((id, i) => Number.isInteger(id) && id > 0 && (i === 0 || id > ids[i - 1]))) {
+		if (!isRuleIds(body.uncompilable)) {
 			problems.push('uncompilable is not a list of rule IDs in ascending order, without repeats');
+		}
+		const slash = body.trailingSlash;
+		if (!isObject(slash) || !sameKeys(slash, ['setting', 'unreachable'])) {
+			problems.push('trailingSlash is not an object of setting and unreachable');
+		} else {
+			if (!TRAILING_SLASH_SETTINGS.includes(slash.setting)) {
+				problems.push(
+					`trailingSlash.setting ${JSON.stringify(slash.setting)} is not one of ${TRAILING_SLASH_SETTINGS.join(', ')}`,
+				);
+			}
+			if (!isRuleIds(slash.unreachable)) {
+				problems.push('trailingSlash.unreachable is not a list of rule IDs in ascending order, without repeats');
+			}
 		}
 		return problems;
 	}
@@ -327,6 +354,7 @@ export function notifyProblems(example) {
 
 	const { payload } = payloadExample();
 	const regexIds = new Set(payload.rules.filter((rule) => rule.regex).map((rule) => rule.id));
+	const ruleIds = new Set(payload.rules.map((rule) => rule.id));
 	for (const answer of example.answers) {
 		problems.push(...answerProblems(answer).map((problem) => `answer "${answer.name}": ${problem}`));
 		if (answer.status === 200) {
@@ -335,6 +363,10 @@ export function notifyProblems(example) {
 			}
 			if (!answer.body.uncompilable.every((id) => regexIds.has(id))) {
 				problems.push(`answer "${answer.name}" lists an uncompilable ID that isn't a regex rule in payload.json`);
+			}
+			const unreachable = answer.body.trailingSlash?.unreachable;
+			if (Array.isArray(unreachable) && !unreachable.every((id) => ruleIds.has(id))) {
+				problems.push(`answer "${answer.name}" lists an unreachable ID that isn't a rule in payload.json`);
 			}
 		}
 	}

@@ -124,8 +124,11 @@ run next to parity's. Each run resets its database. The plugin comes from its re
 (`scripts/e2e-plugin.sh`): the zip of its latest release, or, while it has none, a zip built from
 its `main` branch. That needs read access to the repository through `gh`, and Composer for the
 build. `E2E_PLUGIN_ZIP=<zip>` or `E2E_PLUGIN_SOURCE=<checkout>` uses another, such as a branch of
-the plugin. In CI the `CROSS_REPO_READ_TOKEN` secret gives the access while the repositories are
-private.
+the plugin, and `E2E_PLUGIN_BRANCH=<branch>` builds the zip from that branch of its repository when
+it has one. In CI the `CROSS_REPO_READ_TOKEN` secret gives the access while the repositories are
+private, and a pull request sets `E2E_PLUGIN_BRANCH` to its own branch. So for a change to the
+contract, give the plugin's side a branch of the same name: this repository's e2e runs against it
+before it is merged.
 
 WordPress reaches the example site at a `*.localhost` address (`http://node.localhost:4321`,
 `http://cloudflare.localhost:4322`), since

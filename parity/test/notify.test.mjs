@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { compileRules } from '../../packages/astro-redirect-sync/src/matcher/index.ts';
+import { unreachableRules } from '../../packages/astro-redirect-sync/src/runtime/trailing-slash.ts';
 import {
 	BODY,
 	ERRORS,
@@ -18,7 +19,14 @@ import { signingVectors } from '../lib/signing.mjs';
 const VERSION = 'a'.repeat(64);
 const ok = (changes = {}) => ({
 	status: 200,
-	body: { version: VERSION, count: 3, changed: true, uncompilable: [], ...changes },
+	body: {
+		version: VERSION,
+		count: 3,
+		changed: true,
+		uncompilable: [],
+		trailingSlash: { setting: 'ignore', unreachable: [] },
+		...changes,
+	},
 });
 const failed = (status, body) => ({ status, body });
 
@@ -101,6 +109,9 @@ describe('answerProblems', () => {
 	test('none for valid answers', () => {
 		expect(answerProblems(ok())).toEqual([]);
 		expect(answerProblems(ok({ count: 0, changed: false, uncompilable: [2, 7, 40] }))).toEqual([]);
+		for (const setting of ['always', 'never', 'ignore']) {
+			expect(answerProblems(ok({ trailingSlash: { setting, unreachable: [1, 9] } }))).toEqual([]);
+		}
 		expect(answerProblems(failed(401, { error: 'signature', signature: 'expired', message: 'Old.' }))).toEqual([]);
 		expect(answerProblems(failed(503, { error: 'no-secret', message: 'None.' }))).toEqual([]);
 		expect(answerProblems(failed(502, { error: 'wordpress', message: 'Down.' }))).toEqual([]);
@@ -113,11 +124,13 @@ describe('answerProblems', () => {
 		expect(answerProblems(failed(502, 'Bad gateway'))).toEqual(['the body is not an object']);
 	});
 
-	test('a 200 answer has exactly its four fields, each of the right kind', () => {
+	test('a 200 answer has exactly its five fields, each of the right kind', () => {
 		expect(answerProblems(ok({ extra: 1 }))[0]).toMatch(/fields are .*extra/);
 		const { body } = ok();
 		delete body.changed;
-		expect(answerProblems({ status: 200, body })[0]).toMatch(/expected changed, count, uncompilable, version/);
+		expect(answerProblems({ status: 200, body })[0]).toMatch(
+			/expected changed, count, trailingSlash, uncompilable, version/,
+		);
 		expect(answerProblems(ok({ version: 'A'.repeat(64) }))).toEqual([expect.stringMatching(/^version/)]);
 		expect(answerProblems(ok({ version: 5 }))).toEqual([expect.stringMatching(/^version/)]);
 		expect(answerProblems(ok({ count: -1 }))).toEqual([expect.stringMatching(/^count/)]);
@@ -128,6 +141,24 @@ describe('answerProblems', () => {
 	test('uncompilable is rule IDs in ascending order, without repeats', () => {
 		for (const ids of [null, [3, 2], [2, 2], [0], ['4'], [1.5]]) {
 			expect(answerProblems(ok({ uncompilable: ids }))).toEqual([expect.stringMatching(/^uncompilable/)]);
+		}
+	});
+
+	test('trailingSlash is a setting of the three, and rule IDs in ascending order, without repeats', () => {
+		for (const value of [null, [], 'always', { setting: 'always' }, { setting: 'always', unreachable: [], extra: 1 }]) {
+			expect(answerProblems(ok({ trailingSlash: value }))).toEqual([
+				'trailingSlash is not an object of setting and unreachable',
+			]);
+		}
+		for (const setting of ['Always', '', null, true]) {
+			expect(answerProblems(ok({ trailingSlash: { setting, unreachable: [] } }))).toEqual([
+				expect.stringMatching(/^trailingSlash\.setting .* is not one of always, never, ignore$/),
+			]);
+		}
+		for (const ids of [null, [3, 2], [2, 2], [0], ['4'], [1.5]]) {
+			expect(answerProblems(ok({ trailingSlash: { setting: 'never', unreachable: ids } }))).toEqual([
+				expect.stringMatching(/^trailingSlash\.unreachable/),
+			]);
 		}
 	});
 
@@ -192,6 +223,15 @@ describe('the example', () => {
 		}
 	});
 
+	test('lists as unreachable exactly what trailingSlash keeps from firing in payload.json', () => {
+		const { payload } = payloadExample();
+		expect(unreachableRules(payload.rules, 'always')).toEqual([2]);
+		for (const answer of notifyExample().answers.filter((entry) => entry.status === 200)) {
+			const { setting, unreachable } = answer.body.trailingSlash;
+			expect(unreachable).toEqual(unreachableRules(payload.rules, setting));
+		}
+	});
+
 	test('a request changed or signed wrong is a problem', () => {
 		const example = notifyExample();
 		const [first, second] = example.requests;
@@ -240,6 +280,13 @@ describe('the example', () => {
 		expect(notifyProblems({ ...example, answers: [other, plain, ...rest] })).toEqual([
 			`answer "synced" is not for payload.json's version and rule count`,
 			`answer "unchanged" lists an uncompilable ID that isn't a regex rule in payload.json`,
+		]);
+		const missing = {
+			...unchanged,
+			body: { ...unchanged.body, trailingSlash: { setting: 'always', unreachable: [99] } },
+		};
+		expect(notifyProblems({ ...example, answers: [synced, missing, ...rest] })).toEqual([
+			`answer "unchanged" lists an unreachable ID that isn't a rule in payload.json`,
 		]);
 		expect(notifyProblems({ ...example, answers: [synced, synced, ...rest] })).toEqual([
 			'no answer named "unchanged"',

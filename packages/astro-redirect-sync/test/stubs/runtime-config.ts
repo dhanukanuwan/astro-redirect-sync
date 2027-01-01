@@ -12,6 +12,8 @@ export const settings: RuntimeSettings = {
 	forwardQueryOnMiss: false,
 	redirectBy: 'redirection',
 	checkInterval: 30,
+	// As the frontend the contract's answers are for.
+	trailingSlash: 'always',
 };
 
 /** What the runtime gave the storage module, once it made the store. */
