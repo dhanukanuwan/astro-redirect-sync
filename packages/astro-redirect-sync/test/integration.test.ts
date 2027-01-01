@@ -396,6 +396,71 @@ describe('astro:config:done', () => {
 		await hooks.done();
 		expect(warnings).toEqual([]);
 	});
+
+	describe('memory() on a host that runs many instances', () => {
+		const adapter = (name: string) => config({ adapter: { name, hooks: {} } });
+
+		test.each([
+			[
+				'@astrojs/cloudflare',
+				'On Cloudflare every isolate has its own',
+				"storage: cloudflareKV({ binding: 'REDIRECTS' })",
+			],
+			['@astrojs/netlify', 'On Netlify every function instance has its own', 'storage: netlifyBlobs()'],
+			['@astrojs/vercel', 'On Vercel every function instance has its own', 'storage: upstash()'],
+			['@astrojs/vercel/serverless', 'On Vercel every function instance has its own', 'storage: upstash()'],
+		])('%s: a warning that names a shared store', async (name, host, store) => {
+			const { hooks, warnings } = run(URL_OPTIONS, adapter(name));
+			await hooks.setup();
+			await hooks.done();
+			expect(warnings).toHaveLength(1);
+			expect(warnings[0]).toContain("storage is memory(), which keeps the rules in each server instance's memory.");
+			expect(warnings[0]).toContain(host);
+			expect(warnings[0]).toContain(store);
+			expect(warnings[0]).toContain('or set pollInterval');
+		});
+
+		test('as astro add writes it, with no options at all', async () => {
+			const { hooks, warnings } = run(undefined, adapter('@astrojs/cloudflare'));
+			await hooks.setup();
+			await hooks.done();
+			expect(warnings).toEqual([expect.stringContaining('storage is memory()')]);
+		});
+
+		test('memory() given explicitly warns the same', async () => {
+			const { hooks, warnings } = run({ ...URL_OPTIONS, storage: memory() }, adapter('@astrojs/cloudflare'));
+			await hooks.setup();
+			await hooks.done();
+			expect(warnings).toEqual([expect.stringContaining('storage is memory()')]);
+		});
+
+		test('a shared store: no warning', async () => {
+			const { hooks, warnings } = run(
+				{ ...URL_OPTIONS, storage: cloudflareKV({ binding: 'REDIRECTS' }) },
+				adapter('@astrojs/cloudflare'),
+			);
+			await hooks.setup();
+			await hooks.done();
+			expect(warnings).toEqual([]);
+		});
+
+		test('pollInterval: no warning, since every instance checks WordPress itself', async () => {
+			const { hooks, warnings } = run({ ...URL_OPTIONS, pollInterval: 60 }, adapter('@astrojs/netlify'));
+			await hooks.setup();
+			await hooks.done();
+			expect(warnings).toEqual([]);
+		});
+
+		test.each(['@astrojs/node', '@astrojs/cloudflare-pages-lookalike', 'my-adapter'])(
+			'%s: no warning',
+			async (name) => {
+				const { hooks, warnings } = run(URL_OPTIONS, adapter(name));
+				await hooks.setup();
+				await hooks.done();
+				expect(warnings).toEqual([]);
+			},
+		);
+	});
 });
 
 describe('the settings the runtime gets', () => {
