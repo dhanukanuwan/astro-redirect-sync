@@ -71,7 +71,7 @@ Go on from step 3. Or, by hand:
    the server has an address, the site serves its pages, redirects nothing, and the sync route
    answers 502 and names the variable.
 4. In WordPress, under **Settings → Redirection Sync for Astro**, add the site's address to the
-   frontend URLs, with its `base` if it has one, and switch on the redirect module.
+   frontend URLs, with its `base` if it has one.
 
 From then on, every change to the rules in Redirection reaches the site within about a minute.
 
