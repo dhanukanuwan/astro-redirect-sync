@@ -13,7 +13,7 @@
   ],
   "license": "GPL-3.0-or-later",
   "author": "Dhanuka Gunarathna (https://wpdoctor.se)",
-  "homepage": "https://wpdoctor.se/",
+  "homepage": "https://wpdoctor.se/en/docs/redirect-sync/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/dhanukanuwan/astro-redirect-sync.git",
