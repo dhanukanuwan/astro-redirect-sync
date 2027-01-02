@@ -1,5 +1,11 @@
 # @wpdoctor/astro-redirect-sync
 
+## 0.1.2
+
+### Patch Changes
+
+- [#30](https://github.com/dhanukanuwan/astro-redirect-sync/pull/30) [`475fb0f`](https://github.com/dhanukanuwan/astro-redirect-sync/commit/475fb0f2e1db15576d4c60734ce4d1cb01dd332e) Thanks [@dhanukanuwan](https://github.com/dhanukanuwan)! - The package now has the `seo` keyword, so the Astro integrations library lists it under Performance + SEO instead of Uncategorized.
+
 ## 0.1.1
 
 ### Patch Changes
