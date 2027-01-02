@@ -1,5 +1,11 @@
 # @wpdoctor/astro-redirect-sync-core
 
+## 0.1.1
+
+### Patch Changes
+
+- [#28](https://github.com/dhanukanuwan/astro-redirect-sync/pull/28) [`06a17ce`](https://github.com/dhanukanuwan/astro-redirect-sync/commit/06a17ce70c865a2994bbe8f9d3fee3f20e6da736) Thanks [@dhanukanuwan](https://github.com/dhanukanuwan)! - The package's homepage on npm is now the documentation, https://wpdoctor.se/en/docs/redirect-sync/, instead of the WPDoctor front page.
+
 ## 0.1.0
 
 ### Minor Changes
