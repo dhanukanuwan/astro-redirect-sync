@@ -1,6 +1,6 @@
 {
   "name": "@wpdoctor/astro-redirect-sync-core",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "The shared code of @wpdoctor/astro-redirect-sync, which applies the WordPress Redirection plugin's redirects in Astro: request signing, the client for the WPDoctor plugin's routes, and storage adapters.",
   "keywords": [
     "astro",
